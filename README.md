@@ -1,0 +1,78 @@
+# reprise-crm
+
+Keep the conversation going with the people you meet. Import the people you met at an event or on
+LinkedIn. Your own AI tool drafts each follow-up in your voice, and you send it yourself. Nothing is
+ever sent automatically.
+
+- **Local and private.** It's one binary, and your data stays on your computer in a SQLite file.
+- **Your AI tool.** It works with Claude Code, Codex, Gemini CLI, Antigravity (`agy`), OpenCode, or
+  any command that reads a prompt and prints a reply.
+- **Campaigns.** Write to a group with one shared brief, such as "great meeting you in Paris" or "happy
+  holidays". Each person still gets a message written for them.
+- **Within LinkedIn's terms.** Reprise copies the draft and opens their profile. You paste the message
+  and press send. Email opens a prefilled Gmail window.
+
+## Install
+
+On macOS or Linux with Homebrew:
+
+```sh
+brew install --cask dan2k3k4/tap/reprise-crm
+```
+
+Or download the binary for your system from the [Releases](https://github.com/dan2k3k4/reprise-crm/releases) page, or build it yourself (Go and Node.js):
+
+```sh
+make build        # → bin/reprise
+./bin/reprise serve
+```
+
+## Use
+
+```sh
+reprise serve                                    # the web app on http://localhost:8765
+reprise import badge-scans.csv --event "Drupal AI Summit Paris"
+reprise import Connections.csv                   # LinkedIn export; merges people you already have
+reprise tag 7 12 --event "Drupal AI Summit Paris" # met them there too
+reprise campaign "Christmas 2026" --since 2026-01-01 --brief "Happy holidays. Mention what we shipped this year."
+reprise draft --campaign "Christmas 2026"        # everyone still new in the campaign, 4 at a time
+reprise send 12 --campaign "Christmas 2026"      # copy and open LinkedIn, or open Gmail
+reprise config agent codex                       # or claude, gemini, agy, opencode, or any command
+reprise config samples @my-sent-messages.md      # your writing voice
+```
+
+To get your LinkedIn connections, go to Settings, then Data privacy, then Get a copy of your data, and
+choose Connections. LinkedIn emails you a zip that contains `Connections.csv`.
+
+Your data is stored in your system's config folder (`~/Library/Application Support/reprise-crm` on
+macOS). Set `REPRISE_HOME` to store it somewhere else.
+
+## Develop
+
+```sh
+make check   # lint (Go + TypeScript), tests with a coverage floor, vulnerability scans
+make fmt     # gofumpt/goimports and Biome
+make run     # build and serve
+```
+
+| Layer | Tools |
+|---|---|
+| Go | `golangci-lint` v2 (see `.golangci.yml`): staticcheck, gocritic, revive, gosec, complexity and length limits, duplication, modernize, `//nolint` must give a reason. Formatting: gofumpt and goimports |
+| TypeScript | `strict` and every extra strictness flag in `web/tsconfig.json`; Biome lint (recommended rules) and formatting |
+| Tests | `go test -race`. CI fails below 80% coverage and runs the tests on Linux, macOS and Windows |
+| Security | `govulncheck`, `npm audit`, Dependabot for Go, npm and the SHA-pinned GitHub Actions |
+
+Releases: push a `v*` tag. GoReleaser builds macOS, Linux and Windows binaries for amd64 and arm64.
+
+```
+cmd/reprise        CLI commands and `serve`
+internal/store     SQLite: contacts, event tags, campaigns, messages, settings
+internal/importer  CSV import (badge scans, LinkedIn)
+internal/compose   AI tool presets, prompt, send links
+internal/server    JSON API and security checks (localhost only, same-origin, CSP)
+web/               static HTML/CSS and the TypeScript app, embedded in the binary
+```
+
+## License
+
+MIT

@@ -1,0 +1,102 @@
+# Strict linting aimed at code smells: complexity, duplication, long functions, unchecked
+# errors, SQL/HTTP resource leaks, outdated idioms (modernize) and unexplained //nolint.
+version: "2"
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - contextcheck
+    - cyclop
+    - dupl
+    - durationcheck
+    - errchkjson
+    - errname
+    - errorlint
+    - exhaustive
+    - fatcontext
+    - forcetypeassert
+    - funlen
+    - gocognit
+    - goconst
+    - gocritic
+    - godot
+    - gosec
+    - intrange
+    - maintidx
+    - misspell
+    - modernize
+    - nakedret
+    - nestif
+    - nilerr
+    - nilnesserr
+    - noctx
+    - nolintlint
+    - perfsprint
+    - prealloc
+    - predeclared
+    - revive
+    - rowserrcheck
+    - sqlclosecheck
+    - thelper
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - usetesting
+    - wastedassign
+    - wrapcheck
+  settings:
+    cyclop:
+      max-complexity: 12
+    gocognit:
+      min-complexity: 15
+    nestif:
+      min-complexity: 4
+    funlen:
+      lines: 70
+      statements: 45
+    gocritic:
+      enabled-tags: [diagnostic, style, performance]
+      disabled-checks: [hugeParam] # store.Row is passed by value on purpose in a few small helpers
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # readability over a few bytes per struct
+        - shadow # idiomatic `if err := ...` shadowing is noise
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      rules:
+        - name: exported
+        - name: unused-parameter
+        - name: unused-receiver
+        - name: early-return
+        - name: indent-error-flow
+        - name: superfluous-else
+        - name: unnecessary-stmt
+        - name: confusing-naming
+    goconst:
+      min-occurrences: 4
+    wrapcheck:
+      extra-ignore-sigs:
+        - fmt.Fprint # terminal output: the error is already as specific as it gets
+      ignore-package-globs:
+        - github.com/dan2k3k4/reprise-crm/* # our own packages already wrap with context
+  exclusions:
+    presets: [std-error-handling]
+    rules:
+      - path: _test\.go
+        linters: [funlen, dupl, goconst, gosec, wrapcheck, maintidx, cyclop, gocognit] # scenario tests read top to bottom
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes: [github.com/dan2k3k4/reprise-crm]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

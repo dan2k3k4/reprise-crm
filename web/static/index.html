@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>try{document.querySelector('meta[name="color-scheme"]').content=localStorage.getItem("color-scheme")??"light dark"}catch{}</script>
+<title>reprise</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#contacts-title">Skip to contacts</a>
+
+<header class="topbar">
+  <p class="brand">reprise<span>-crm</span></p>
+  <div class="actions">
+    <button type="button" id="open-import">Import CSV</button>
+    <button type="button" id="open-settings">Settings</button>
+    <button type="button" id="new-contact" class="primary">New contact</button>
+    <button type="button" id="theme" class="icon-button">
+      <span class="to-dark">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+        <span class="visually-hidden">Switch to dark theme</span>
+      </span>
+      <span class="to-light">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <span class="visually-hidden">Switch to light theme</span>
+      </span>
+    </button>
+  </div>
+</header>
+
+<main>
+  <h1 class="visually-hidden">reprise</h1>
+
+  <section class="campaign-bar" aria-labelledby="campaign-label">
+    <div class="field">
+      <label id="campaign-label" for="campaign">Writing for</label>
+      <select id="campaign"></select>
+    </div>
+    <p id="campaign-summary" class="muted"></p>
+    <div class="actions">
+      <button type="button" id="edit-campaign">Edit campaign</button>
+      <button type="button" id="new-campaign">New campaign</button>
+      <button type="button" id="draft-all" class="primary">Draft all new</button>
+    </div>
+    <p id="progress" class="muted" role="status"></p>
+  </section>
+
+  <div class="layout">
+    <section class="panel" aria-labelledby="contacts-title">
+      <div class="panel-head">
+        <h2 id="contacts-title" tabindex="-1">Contacts <span id="count" class="muted"></span></h2>
+        <search class="filters">
+          <div class="field grow">
+            <label for="q">Find</label>
+            <input type="search" id="q" placeholder="Name, company, title, notes" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="f-event">Event</label>
+            <select id="f-event"></select>
+          </div>
+          <div class="field">
+            <label for="f-status">Status</label>
+            <select id="f-status">
+              <option value="">Any</option><option>new</option><option>drafted</option><option>sent</option>
+            </select>
+          </div>
+        </search>
+      </div>
+
+      <div id="bulk" class="bulk" hidden>
+        <p id="selected-count"></p>
+        <div class="field inline">
+          <label for="bulk-event">Event</label>
+          <input id="bulk-event" list="event-list" placeholder="e.g. Drupal AI Summit Paris">
+        </div>
+        <button type="button" id="bulk-tag" class="primary">Tag</button>
+        <button type="button" id="bulk-untag">Remove tag</button>
+        <button type="button" id="bulk-clear" class="quiet">Clear selection</button>
+      </div>
+
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="contacts-title">
+        <table>
+          <thead>
+            <tr>
+              <td class="check"><label class="hit"><input type="checkbox" id="select-page" aria-label="Select everyone on this page"></label></td>
+              <th scope="col">Name</th>
+              <th scope="col">Company</th>
+              <th scope="col">Events</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="empty" class="empty" hidden>No contacts match. Import a CSV or change the filters.</p>
+      </div>
+
+      <nav class="pager" aria-label="Pages">
+        <button type="button" id="prev">Previous</button>
+        <p id="page-info" aria-live="polite"></p>
+        <button type="button" id="next">Next</button>
+        <div class="field inline">
+          <label for="size">Per page</label>
+          <select id="size"><option>25</option><option selected>50</option><option>100</option></select>
+        </div>
+      </nav>
+    </section>
+
+    <section id="detail" class="panel detail" aria-label="Contact details">
+      <p class="placeholder">Pick someone from the list to see their details and write to them.</p>
+    </section>
+  </div>
+</main>
+
+<datalist id="event-list"></datalist>
+
+<dialog id="import-dialog" aria-labelledby="import-title" closedby="any">
+  <form id="import-form">
+    <h1 id="import-title">Import contacts</h1>
+    <p class="muted">Badge scans, LinkedIn's Connections.csv, or any CSV with name and email columns. People you already have are merged, not duplicated.</p>
+    <div class="field">
+      <label for="import-file">CSV file</label>
+      <input id="import-file" name="file" type="file" accept=".csv,text/csv" required autofocus>
+    </div>
+    <div class="field">
+      <label for="import-event">Tag everyone with this event <span class="muted">(optional)</span></label>
+      <input id="import-event" name="event" list="event-list" placeholder="e.g. Drupal AI Summit Paris">
+    </div>
+    <p class="form-error" role="alert"></p>
+    <div class="actions end">
+      <button type="button" class="quiet" data-close>Cancel</button>
+      <button type="submit" class="primary">Import</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="campaign-dialog" aria-labelledby="campaign-title" closedby="closerequest">
+  <form id="campaign-form">
+    <h1 id="campaign-title">Campaign</h1>
+    <div class="field">
+      <label for="c-name">Name</label>
+      <input id="c-name" name="name" required placeholder="e.g. Christmas 2026" autofocus>
+    </div>
+    <div class="field">
+      <label for="c-brief">Brief: what every message should say</label>
+      <textarea id="c-brief" name="brief" rows="6" placeholder="Wish them happy holidays. Mention we launched X and I spoke at Y. Hope to catch up in the new year."></textarea>
+    </div>
+    <fieldset>
+      <legend>Who it goes to</legend>
+      <div class="grid">
+        <div class="field">
+          <label for="c-event">People from event</label>
+          <input id="c-event" name="event" list="event-list" placeholder="Any event">
+        </div>
+        <div class="field">
+          <label for="c-since">Connected since</label>
+          <input id="c-since" name="since" type="date">
+        </div>
+      </div>
+    </fieldset>
+    <div class="field">
+      <label for="c-channel">Send by</label>
+      <select id="c-channel" name="channel">
+        <option value="">LinkedIn if known, else email</option>
+        <option value="linkedin">LinkedIn</option>
+        <option value="email">Email</option>
+      </select>
+    </div>
+    <p class="form-error" role="alert"></p>
+    <div class="actions end">
+      <button type="button" class="quiet" data-close>Cancel</button>
+      <button type="submit" class="primary">Save campaign</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settings-dialog" aria-labelledby="settings-title" closedby="closerequest">
+  <form id="settings-form">
+    <h1 id="settings-title">Settings</h1>
+    <fieldset>
+      <legend>AI tool for drafting</legend>
+      <div class="field">
+        <label for="s-preset">Tool</label>
+        <select id="s-preset"></select>
+      </div>
+      <div class="field">
+        <label for="s-agent">Command <span class="muted">(the prompt goes on stdin, or where you write {prompt})</span></label>
+        <input id="s-agent" name="agent" placeholder="Empty: use the first tool found on this computer" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="row">
+        <button type="button" id="s-test">Test</button>
+        <p id="s-test-result" class="muted" role="status"></p>
+      </div>
+    </fieldset>
+    <div class="field">
+      <label for="s-samples">Your writing voice: paste 20 to 50 messages you've sent</label>
+      <textarea id="s-samples" name="samples" rows="8" placeholder="Hi Sarah, great meeting you at DrupalCon yesterday! ..."></textarea>
+    </div>
+    <div class="field">
+      <label for="s-instructions">Instructions for every draft <span class="muted">(optional)</span></label>
+      <textarea id="s-instructions" name="instructions" rows="3" placeholder="e.g. Search my Goldfish memory for the person before writing. Never use em dashes."></textarea>
+    </div>
+    <p class="form-error" role="alert"></p>
+    <div class="actions end">
+      <button type="button" class="quiet" data-close>Cancel</button>
+      <button type="submit" class="primary">Save settings</button>
+    </div>
+  </form>
+</dialog>
+
+<template id="contact-tpl">
+  <header class="detail-head">
+    <h2 id="detail-title" tabindex="-1"></h2>
+    <p class="muted" id="detail-sub"></p>
+  </header>
+
+  <form id="contact-form">
+    <div class="grid">
+      <div class="field"><label for="d-first">First name</label><input id="d-first" name="first_name" autocomplete="off"></div>
+      <div class="field"><label for="d-last">Last name</label><input id="d-last" name="last_name" autocomplete="off"></div>
+      <div class="field"><label for="d-email">Email</label><input id="d-email" name="email" type="email" autocomplete="off"></div>
+      <div class="field"><label for="d-title">Job title</label><input id="d-title" name="title" autocomplete="off"></div>
+      <div class="field"><label for="d-company">Company</label><input id="d-company" name="company" autocomplete="off"></div>
+      <div class="field"><label for="d-linkedin">LinkedIn profile</label><input id="d-linkedin" name="linkedin_url" type="url" placeholder="https://www.linkedin.com/in/…"></div>
+    </div>
+
+    <fieldset class="events">
+      <legend>Met at</legend>
+      <ul class="chips" id="chips"></ul>
+      <div class="row">
+        <input id="add-event" list="event-list" aria-label="Event to add" placeholder="Add an event">
+        <button type="button" id="add-event-btn">Add</button>
+      </div>
+    </fieldset>
+
+    <div class="field"><label for="d-notes">Notes: what you talked about</label><textarea id="d-notes" name="notes" rows="3"></textarea></div>
+    <div class="field">
+      <label for="d-context">Context for this person's drafts</label>
+      <textarea id="d-context" name="context" rows="2" placeholder="e.g. send the slides from my talk, suggest a call in January"></textarea>
+    </div>
+    <div class="actions"><button type="submit">Save contact</button></div>
+  </form>
+
+  <section class="message" aria-labelledby="msg-title">
+    <h3 id="msg-title"></h3>
+    <div class="row">
+      <div class="field inline">
+        <label for="d-channel">Send by</label>
+        <select id="d-channel"><option value="linkedin">LinkedIn</option><option value="email">Email</option></select>
+      </div>
+      <button type="button" id="draft-btn" class="primary">Draft with Claude</button>
+    </div>
+    <div class="field">
+      <label for="draft">Draft</label>
+      <textarea id="draft" rows="10"></textarea>
+    </div>
+    <div class="actions">
+      <button type="button" id="send-btn" class="primary">Copy &amp; open</button>
+      <button type="button" id="sent-btn">Mark sent</button>
+    </div>
+  </section>
+  <p id="detail-status" class="status-line" role="status"></p>
+</template>
+</body>
+</html>
