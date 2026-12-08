@@ -31,7 +31,7 @@ homebrew_casks:
     hooks:
       post:
         # the binary is not notarized yet, so macOS would block it
-        install: |
-          if OS.mac?
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/reprise"]
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/reprise"]
           end
