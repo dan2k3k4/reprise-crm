@@ -25,6 +25,7 @@ homebrew_casks:
       owner: dan2k3k4
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    binaries: [reprise] # the command; the cask is still named reprise-crm
     homepage: https://github.com/dan2k3k4/reprise-crm
     description: Follow up with the people you meet. Drafts in your voice with your own AI tool.
     license: MIT
