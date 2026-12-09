@@ -1099,3 +1099,15 @@ dialog::backdrop {
       color 0.15s;
   }
 }
+
+label.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 500;
+}
+label.check input {
+  accent-color: var(--lime);
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+}

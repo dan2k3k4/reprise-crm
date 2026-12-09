@@ -24,11 +24,15 @@ brew install --cask dan2k3k4/tap/reprise-crm
 
 Or download it from the [Releases](https://github.com/dan2k3k4/reprise-crm/releases) page: the macOS
 zip holds Reprise.app (macOS 13 or later); Windows and Linux get the program in an archive (on Linux
-it needs GTK 3 and WebKitGTK 4.1, which most desktops already have). Reprise isn't signed by Apple or
+it needs GTK 4 and WebKitGTK 6.0). Reprise isn't signed by Apple or
 Microsoft yet, so the first time you open it:
 
 - **macOS:** open it, press Done, then go to System Settings, Privacy & Security, and press Open Anyway.
 - **Windows:** press More info, then Run anyway.
+
+The app keeps itself up to date: it downloads new versions in the background and installs them when
+you quit (turn this off in Settings). Updates are checked against a signature from the release, so only
+official builds install.
 
 Or build it yourself (Go, Node.js, and on Linux the GTK and WebKitGTK dev packages):
 
@@ -92,6 +96,7 @@ Windows (amd64 and arm64) with `build/package.sh`, publishes the release, and up
 cmd/reprise        CLI commands, `serve`, and the desktop window (Wails)
 internal/mcpserver MCP tools for Claude Desktop and Claude Code
 internal/desktop   opening links, the clipboard, connecting Claude
+internal/update    signed automatic updates
 internal/store     SQLite: contacts, event tags, campaigns, messages, settings
 internal/importer  CSV import (badge scans, LinkedIn)
 internal/compose   AI tool presets, prompt, send links

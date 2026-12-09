@@ -8,6 +8,7 @@ import (
 
 	"github.com/dan2k3k4/reprise-crm/internal/desktop"
 	"github.com/dan2k3k4/reprise-crm/internal/server"
+	"github.com/dan2k3k4/reprise-crm/internal/update"
 	"github.com/dan2k3k4/reprise-crm/web"
 )
 
@@ -32,8 +33,12 @@ func cmdWindow(ctx context.Context, a *app, _ []string) error {
 		<-ctx.Done()
 		win.Quit()
 	}()
+	install := update.Keep(ctx, version, func() bool {
+		v, err := a.st.Setting(context.WithoutCancel(ctx), update.Setting)
+		return err == nil && v != "off"
+	})
 	if err := win.Run(); err != nil {
 		return fmt.Errorf("window: %w", err)
 	}
-	return nil
+	return install() // the next start is the new version
 }

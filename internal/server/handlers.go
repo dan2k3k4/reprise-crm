@@ -13,6 +13,7 @@ import (
 	"github.com/dan2k3k4/reprise-crm/internal/desktop"
 	"github.com/dan2k3k4/reprise-crm/internal/importer"
 	"github.com/dan2k3k4/reprise-crm/internal/store"
+	"github.com/dan2k3k4/reprise-crm/internal/update"
 )
 
 // rowJSON is a row plus where to finish sending it.
@@ -296,6 +297,36 @@ func (s *Server) ask(r *http.Request) (any, error) {
 	request := fmt.Sprintf("Using the reprise tools, draft a follow-up for everyone still new in my reprise campaign %q: "+
 		"for each person call prepare_draft, write the message exactly as its prompt asks, and save it with save_draft.", camp.Name)
 	return askBody{request}, askClaude(r.Context(), request)
+}
+
+type updatesBody struct {
+	Version string `json:"version"`
+	Auto    bool   `json:"auto"`
+	Ready   string `json:"ready"` // downloaded, installs when the app quits
+}
+
+func (s *Server) updates(r *http.Request) (any, error) {
+	v, err := s.st.Setting(r.Context(), update.Setting)
+	return updatesBody{Version: desktop.Version, Auto: v != "off", Ready: update.Ready()}, err
+}
+
+type autoInput struct {
+	Auto bool `json:"auto"`
+}
+
+func (s *Server) saveUpdates(r *http.Request) (any, error) {
+	var in autoInput
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	value := "on"
+	if !in.Auto {
+		value = "off"
+	}
+	if err := s.st.SetSetting(r.Context(), update.Setting, value); err != nil {
+		return nil, err
+	}
+	return s.updates(r)
 }
 
 type versionBody struct {

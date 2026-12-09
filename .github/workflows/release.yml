@@ -31,7 +31,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
       - run: make web
         shell: bash
       - name: package
@@ -64,9 +64,22 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           cd dist
           sha256sum reprise_* > checksums.txt
+          # latest.json tells installed apps what to download; the signature proves it came from here
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          for f in reprise_*; do
+            case $f in
+              *_macos.zip) p=darwin-universal ;;
+              *_linux_*) a=${f##*_linux_}; p=linux-${a%.tar.gz} ;;
+              *_windows_*) a=${f##*_windows_}; p=windows-${a%.zip} ;;
+            esac
+            jq -n --arg p "$p" --arg u "$base/$f" --arg s "$(sha256sum "$f" | cut -d' ' -f1)" '{($p): {url: $u, sha256: $s}}'
+          done | jq -s --arg v "${TAG#v}" '{version: $v, files: add}' > latest.json
+          openssl pkeyutl -sign -rawin -inkey <(printf '%s\n' "$UPDATE_SIGNING_KEY") -in latest.json -out latest.json.sig
+          cat latest.json
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes ./*
       - name: homebrew cask
         env:
@@ -88,6 +101,7 @@ jobs:
             homepage "https://github.com/dan2k3k4/reprise-crm"
 
             depends_on macos: ">= :ventura"
+            auto_updates true # the app updates itself; brew upgrade --greedy still works
 
             app "Reprise.app"
             binary "#{appdir}/Reprise.app/Contents/MacOS/reprise"

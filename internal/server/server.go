@@ -72,6 +72,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/version", s.api(s.version))
 	mux.HandleFunc("POST /api/connect/{app}", s.api(s.connect))
 	mux.HandleFunc("POST /api/ask-claude", s.api(s.ask))
+	mux.HandleFunc("GET /api/updates", s.api(s.updates))
+	mux.HandleFunc("POST /api/updates", s.api(s.saveUpdates))
 	mux.HandleFunc("POST /api/tag", s.api(s.tag))
 	mux.HandleFunc("POST /api/import", s.api(s.importCSV))
 	mux.HandleFunc("GET /api/events", s.api(s.events))

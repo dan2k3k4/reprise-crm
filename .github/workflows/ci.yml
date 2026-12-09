@@ -21,7 +21,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - if: runner.os == 'Linux' # the desktop window needs GTK and WebKit to build
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
       - run: make check
       - run: make build
 
@@ -39,5 +39,5 @@ jobs:
         with:
           go-version-file: go.mod
       - if: runner.os == 'Linux' # the desktop window needs GTK and WebKit to build
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go test ./...

@@ -1094,6 +1094,12 @@ function setupSettings(): void {
   });
   $("#s-test").addEventListener("click", () => void testAgent());
   $("#connect-desktop").addEventListener("click", () => void connect("claude-desktop"));
+  const auto = input("#s-auto-update");
+  auto.addEventListener("change", () => {
+    api<Updates>("/api/updates", { auto: auto.checked }).then(showUpdates, (err: unknown) => {
+      say("#update-status", errorText(err));
+    });
+  });
   $("#connect-code").addEventListener("click", () => void connect("claude-code"));
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -1113,7 +1119,23 @@ function setupSettings(): void {
   });
 }
 
+interface Updates {
+  version: string;
+  auto: boolean;
+  ready: string;
+}
+
+function showUpdates(u: Updates): void {
+  input("#s-auto-update").checked = u.auto;
+  const version = u.version === "dev" ? "a development build (it doesn't update)" : `version ${u.version}`;
+  say(
+    "#update-status",
+    `This is ${version}.${u.ready ? ` Version ${u.ready} is ready: it installs when you quit.` : ""}`,
+  );
+}
+
 async function loadSettings(): Promise<void> {
+  showUpdates(await api<Updates>("/api/updates"));
   const s = await api<Settings>("/api/settings");
   fillForm($<HTMLFormElement>("#settings-form"), s);
   const preset = select("#s-preset");

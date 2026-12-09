@@ -22,7 +22,7 @@ Darwin)
   cp build/reprise.icns "$app/Contents/Resources/"
   # ad-hoc signature: Apple silicon runs nothing unsigned (not notarized: see the install guide)
   codesign --force --deep --sign - "$app"
-  ditto -c -k --keepParent "$app" "dist/reprise_${version}_macos.zip"
+  ditto -c -k --norsrc --noextattr --keepParent "$app" "dist/reprise_${version}_macos.zip"
   ;;
 Linux)
   arch=${2:?arch}

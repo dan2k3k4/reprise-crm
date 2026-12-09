@@ -333,3 +333,39 @@ func TestAskClaude(t *testing.T) {
 		t.Errorf("ask: %d %q", w.Code, asked)
 	}
 }
+
+func TestAutoUpdateSetting(t *testing.T) {
+	h, _ := setup(t)
+	if body := get(t, h, "/api/updates").Body.String(); !strings.Contains(body, `"auto":true`) {
+		t.Errorf("on by default: %s", body)
+	}
+	call(t, h, http.MethodPost, "/api/updates", `{"auto": false}`)
+	if body := get(t, h, "/api/updates").Body.String(); !strings.Contains(body, `"auto":false`) {
+		t.Errorf("turned off: %s", body)
+	}
+}
+
+func TestWindowServesItsOwnWebview(t *testing.T) {
+	_, st := setup(t)
+	h, err := server.NewForWindow(st, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the webview asks for wails://localhost (macOS) or http://wails.localhost (Windows)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://wails.localhost/api/contacts",
+		strings.NewReader(`{"first_name": "Ada"}`))
+	req.Header.Set("Origin", "wails://localhost")
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Security-Policy") == "" {
+		t.Errorf("window request: %d %s", w.Code, w.Body)
+	}
+	req = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://wails.localhost/api/contacts", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "text/plain") // still no simple cross-site form posts
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("text/plain post: %d", w.Code)
+	}
+}
