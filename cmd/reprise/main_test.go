@@ -109,15 +109,25 @@ func TestSendNeedsSomewhereToGo(t *testing.T) {
 
 func TestServeStopsOnCancel(t *testing.T) {
 	t.Setenv("REPRISE_HOME", t.TempDir())
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	var out bytes.Buffer
-	if err := run(ctx, []string{"serve", "--port", "0", "--no-open"}, strings.NewReader(""), &out); err != nil {
+	out := &stopOnWrite{stop: cancel} // stop as soon as it says it's running, however slow the machine
+	if err := run(ctx, []string{"serve", "--port", "0", "--no-open"}, strings.NewReader(""), out); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
 	if !strings.Contains(out.String(), "reprise is running") {
 		t.Errorf("serve output: %q", out.String())
 	}
+}
+
+type stopOnWrite struct {
+	bytes.Buffer
+	stop context.CancelFunc
+}
+
+func (w *stopOnWrite) Write(p []byte) (int, error) {
+	defer w.stop()
+	return w.Buffer.Write(p)
 }
 
 func TestParseAllowsFlagsAfterArguments(t *testing.T) {
