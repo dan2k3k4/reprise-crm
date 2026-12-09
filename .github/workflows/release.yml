@@ -100,15 +100,15 @@ jobs:
             desc "Follow up with the people you meet. Drafts in your voice with your own AI tool."
             homepage "https://github.com/dan2k3k4/reprise-crm"
 
-            depends_on macos: ">= :ventura"
+            depends_on macos: :ventura
             auto_updates true # the app updates itself; brew upgrade --greedy still works
 
             app "Reprise.app"
             binary "#{appdir}/Reprise.app/Contents/MacOS/reprise"
 
             # not notarized yet, so macOS would refuse to open it
-            postflight do
-              system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{appdir}/Reprise.app"]
+            postflight_steps do
+              run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/Reprise.app"]
             end
 
             zap trash: "~/Library/Application Support/reprise-crm"

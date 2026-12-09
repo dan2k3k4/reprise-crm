@@ -22,6 +22,9 @@ On a Mac with Homebrew, this installs Reprise.app and the `reprise` command:
 brew install --cask dan2k3k4/tap/reprise-crm
 ```
 
+Had reprise 0.2 or older from Homebrew? Run `brew reinstall --cask dan2k3k4/tap/reprise-crm` once to get
+the app; from then on it updates itself.
+
 Or download it from the [Releases](https://github.com/dan2k3k4/reprise-crm/releases) page: the macOS
 zip holds Reprise.app (macOS 13 or later); Windows and Linux get the program in an archive (on Linux
 it needs GTK 4 and WebKitGTK 6.0). Reprise isn't signed by Apple or
