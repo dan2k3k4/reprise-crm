@@ -80,7 +80,8 @@ macOS). Set `REPRISE_HOME` to store it somewhere else.
 ## Develop
 
 ```sh
-make check   # lint (Go + TypeScript), tests with a coverage floor, vulnerability scans
+make check   # lint (Go + TypeScript), tests with a coverage floor, vulnerability scans, browser tests
+make e2e     # just the browser tests: the real app in Chrome (Playwright)
 make fmt     # gofumpt/goimports and Biome
 make run     # build and serve
 ```
@@ -89,7 +90,7 @@ make run     # build and serve
 |---|---|
 | Go | `golangci-lint` v2 (see `.golangci.yml`): staticcheck, gocritic, revive, gosec, complexity and length limits, duplication, modernize, `//nolint` must give a reason. Formatting: gofumpt and goimports |
 | TypeScript | `strict` and every extra strictness flag in `web/tsconfig.json`; Biome lint (recommended rules) and formatting |
-| Tests | `go test -race`. CI fails below 80% coverage and runs the tests on Linux, macOS and Windows |
+| Tests | `go test -race`, coverage counted across packages; CI fails below 82% and runs the tests on Linux, macOS and Windows. Playwright drives the built app in Chrome (`web/e2e`) |
 | Security | `govulncheck`, `npm audit`, Dependabot for Go, npm and the SHA-pinned GitHub Actions |
 
 Releases: push a signed `v*` tag. The release workflow builds the app on macOS (universal), Linux and

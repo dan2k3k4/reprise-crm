@@ -261,6 +261,11 @@ func TestVersionSeesOtherProcesses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel() // a poll the window gave up on still gets an answer, and leaves the connection working
+	if same, err := app.Version(cancelled); err != nil || same != before {
+		t.Errorf("cancelled poll: %d %v", same, err)
+	}
 	if same, _ := app.Version(t.Context()); same != before {
 		t.Errorf("no change, but version moved %d -> %d", before, same)
 	}

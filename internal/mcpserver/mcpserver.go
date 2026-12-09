@@ -6,6 +6,7 @@ package mcpserver
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -80,13 +81,18 @@ func New(st *store.Store, version string, full bool) *mcp.Server {
 	return s
 }
 
-// Run serves MCP over stdin and stdout until the client disconnects.
-func Run(ctx context.Context, st *store.Store, version string, full bool) error {
-	if err := New(st, version, full).Run(ctx, &mcp.StdioTransport{}); err != nil {
+// Run serves MCP over in and out (stdin and stdout for Claude) until the client disconnects.
+func Run(ctx context.Context, st *store.Store, version string, full bool, in io.Reader, out io.Writer) error {
+	transport := &mcp.IOTransport{Reader: io.NopCloser(in), Writer: nopCloser{out}}
+	if err := New(st, version, full).Run(ctx, transport); err != nil {
 		return fmt.Errorf("mcp: %w", err)
 	}
 	return nil
 }
+
+type nopCloser struct{ io.Writer }
+
+func (nopCloser) Close() error { return nil }
 
 type tools struct{ st *store.Store }
 
@@ -156,7 +162,31 @@ type draftInput struct {
 	Channel  string `json:"channel,omitempty" jsonschema:"linkedin or email; empty picks one for the person"`
 }
 
+// check refuses a campaign that doesn't exist (a typo would save drafts nobody sees) and a channel
+// reprise can't send on.
+func (t tools) check(ctx context.Context, in *draftInput) error {
+	if in.Channel != "" && in.Channel != compose.ChannelLinkedIn && in.Channel != compose.ChannelEmail {
+		return store.Invalid("channel must be linkedin or email")
+	}
+	if in.Campaign == "" {
+		return nil
+	}
+	campaigns, err := t.st.Campaigns(ctx)
+	if err != nil {
+		return err
+	}
+	for _, c := range campaigns {
+		if c.Name == in.Campaign {
+			return nil
+		}
+	}
+	return store.Invalid(fmt.Sprintf("there is no campaign %q: list_campaigns shows them", in.Campaign))
+}
+
 func (t tools) prepare(ctx context.Context, _ *mcp.CallToolRequest, in draftInput) (*mcp.CallToolResult, compose.Request, error) {
+	if err := t.check(ctx, &in); err != nil {
+		return nil, compose.Request{}, err
+	}
 	req, err := compose.Prepare(ctx, t.st, in.ID, in.Campaign, in.Channel)
 	return nil, req, err
 }
@@ -177,6 +207,9 @@ func (t tools) saveDraft(ctx context.Context, _ *mcp.CallToolRequest, in saveInp
 	draft := strings.TrimSpace(in.Draft)
 	if draft == "" {
 		return nil, saved{}, store.Invalid("draft is empty")
+	}
+	if err := t.check(ctx, &in.draftInput); err != nil {
+		return nil, saved{}, err
 	}
 	row, err := t.st.Get(ctx, in.ID, in.Campaign)
 	if err != nil {

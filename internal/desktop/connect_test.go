@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dan2k3k4/reprise-crm/internal/desktop"
 	"github.com/dan2k3k4/reprise-crm/internal/store"
@@ -109,5 +110,41 @@ func TestConnectClaudeCodeAddsFullServer(t *testing.T) {
 	if len(lines) != 2 || lines[0] != "mcp remove --scope user reprise" ||
 		!strings.HasPrefix(lines[1], "mcp add --scope user reprise -- /") || !strings.HasSuffix(lines[1], " mcp --full") {
 		t.Errorf("calls: %q", lines)
+	}
+}
+
+func TestUseLoginPathReadsOnlyThePath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows apps already get the user's PATH")
+	}
+	dir := t.TempDir()
+	shell := filepath.Join(dir, "chatty-shell")
+	// a login profile that greets you before the command runs
+	script := "#!/bin/sh\necho 'Welcome back!'\nPATH=/from/login:/usr/bin:/bin\nexport PATH\nshift; shift\neval \"$1\"\n"
+	if err := os.WriteFile(shell, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", shell)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	desktop.UseLoginPath(t.Context())
+	if got := os.Getenv("PATH"); got != "/from/login:/usr/bin:/bin:/usr/bin:/bin" {
+		t.Errorf("PATH = %q", got)
+	}
+}
+
+func TestUseLoginPathGivesUpOnASlowProfile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows apps already get the user's PATH")
+	}
+	shell := filepath.Join(t.TempDir(), "slow-shell")
+	if err := os.WriteFile(shell, []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", shell)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	start := time.Now()
+	desktop.UseLoginPath(t.Context())
+	if time.Since(start) > 10*time.Second || os.Getenv("PATH") != "/usr/bin:/bin" {
+		t.Errorf("took %v, PATH %q", time.Since(start), os.Getenv("PATH"))
 	}
 }

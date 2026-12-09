@@ -114,7 +114,7 @@ func TestCheckStageInstall(t *testing.T) {
 	if err2 != nil {
 		t.Fatal(err2)
 	}
-	if err := update.Install(staged, target); err != nil {
+	if _, err := update.Install(staged, target); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, program()))
@@ -203,5 +203,79 @@ func TestDevBuildsNeverUpdate(t *testing.T) {
 	}
 	if runtime.GOOS == "darwin" && update.Target() != "" {
 		t.Error("a program outside an .app can't replace itself")
+	}
+}
+
+func TestInstallAllReplacesEveryInstalledProgram(t *testing.T) {
+	staging, installed := t.TempDir(), t.TempDir()
+	for name, dir := range map[string]string{"reprise.exe": staging, "reprise-cli.exe": staging, "extra.exe": staging} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("new"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"reprise.exe", "reprise-cli.exe"} {
+		if err := os.WriteFile(filepath.Join(installed, name), []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := update.InstallAll(filepath.Join(staging, "reprise.exe"), filepath.Join(installed, "reprise.exe")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"reprise.exe", "reprise-cli.exe"} {
+		if got, _ := os.ReadFile(filepath.Join(installed, name)); string(got) != "new" {
+			t.Errorf("%s = %q", name, got)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(installed, "extra.exe")); err == nil {
+		t.Error("installed a program that wasn't there before")
+	}
+}
+
+func TestRollBackRestoresEveryProgram(t *testing.T) {
+	dir := t.TempDir()
+	backups := make([][2]string, 0, 2)
+	for _, name := range []string{"reprise.exe", "reprise-cli.exe"} {
+		installed, backup := filepath.Join(dir, name), filepath.Join(dir, name+".old")
+		for path, body := range map[string]string{installed: "new", backup: "old"} {
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		backups = append(backups, [2]string{installed, backup})
+	}
+	if err := update.RollBack(backups); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range backups {
+		if got, _ := os.ReadFile(b[0]); string(got) != "old" {
+			t.Errorf("%s = %q", b[0], got)
+		}
+	}
+	if err := update.RollBack([][2]string{{filepath.Join(dir, "x"), filepath.Join(dir, "missing")}}); err == nil {
+		t.Error("a missing backup should be reported")
+	}
+}
+
+func TestInstallKeepsABackupThatIsInUse(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("Windows and Linux backups")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "reprise")
+	for path, body := range map[string]string{target: "v1", filepath.Join(dir, "new1"): "v2", filepath.Join(dir, "new2"): "v3"} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := update.Install(filepath.Join(dir, "new1"), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := update.Install(filepath.Join(dir, "new2"), target)
+	if err != nil || first != second {
+		t.Fatalf("second update: %v (backups %s, %s)", err, first, second) // the free .old is reused
+	}
+	if got, _ := os.ReadFile(target); string(got) != "v3" {
+		t.Errorf("installed %q", got)
 	}
 }

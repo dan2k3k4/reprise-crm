@@ -23,7 +23,6 @@ jobs:
       - if: runner.os == 'Linux' # the desktop window needs GTK and WebKit to build
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
       - run: make check
-      - run: make build
 
   # the release ships all three; make sure the tests pass on each
   test:

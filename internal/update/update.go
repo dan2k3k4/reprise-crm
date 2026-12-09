@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -171,8 +172,8 @@ func Target() string {
 	if err == nil {
 		exe, err = filepath.EvalSymlinks(exe)
 	}
-	if err != nil {
-		return ""
+	if err != nil || strings.Contains(exe, "/AppTranslocation/") {
+		return "" // macOS runs a quarantined app from a temporary copy: nothing lasting to replace
 	}
 	if runtime.GOOS == darwin {
 		app := filepath.Dir(filepath.Dir(filepath.Dir(exe))) // Reprise.app/Contents/MacOS/reprise
@@ -184,27 +185,27 @@ func Target() string {
 	return exe
 }
 
-// Install swaps staged in for target. Call it after the window has closed. The old copy is kept
-// next to it as a backup until the next update.
-func Install(staged, target string) error {
-	old := target + ".old"
+// Install swaps staged in for target, and returns where the old copy went so it can be put back.
+// Renaming works on a running program, on Windows too.
+func Install(staged, target string) (backup string, err error) {
+	backup = target + ".old"
 	if runtime.GOOS == darwin {
-		old = strings.TrimSuffix(target, ".app") + " (old).app"
+		backup = strings.TrimSuffix(target, ".app") + " (old).app"
 	}
-	if err := os.RemoveAll(old); err != nil {
-		return fmt.Errorf("update: %w", err)
+	old, _ := filepath.Glob(backup + "*")
+	for _, o := range old {
+		_ = os.RemoveAll(o) // earlier backups; on Windows one may still be running, as reprise mcp
 	}
-	// renaming works on a running program, on Windows too
-	if err := os.Rename(target, old); err != nil {
-		return fmt.Errorf("update: %w", err)
+	if _, err := os.Lstat(backup); err == nil {
+		backup += "-" + strconv.FormatInt(time.Now().UnixNano(), 10) // that one is in use: keep it
+	}
+	if err := os.Rename(target, backup); err != nil {
+		return "", fmt.Errorf("update: %w", err)
 	}
 	if err := move(staged, target); err != nil {
-		return errors.Join(fmt.Errorf("update: %w", err), os.Rename(old, target)) // put the old one back
+		return "", errors.Join(fmt.Errorf("update: %w", err), os.Rename(backup, target)) // put the old one back
 	}
-	if runtime.GOOS == darwin {
-		_ = os.RemoveAll(old) // a second app in /Applications would confuse people
-	}
-	return nil
+	return backup, nil
 }
 
 // move renames, or copies when staged is on another disk than target.
@@ -346,27 +347,89 @@ func keepFrom(ctx context.Context, feed, target, current string, enabled func() 
 			return nil
 		}
 		defer func() { _ = os.RemoveAll(dir) }() // what's left of the download
-		return Install(path, target)
+		return installAll(path, target)
 	}
 }
 
-// watch checks now and every 6 hours, and stops once an update is downloaded.
+// installAll swaps in the app on macOS, or every program in the download elsewhere (on Windows,
+// reprise.exe and reprise-cli.exe). If one fails, the ones already swapped go back, so the
+// programs never end up on different versions.
+func installAll(staged, target string) error {
+	pairs := [][2]string{{staged, target}}
+	if filepath.Ext(staged) != ".app" {
+		entries, err := os.ReadDir(filepath.Dir(staged))
+		if err != nil {
+			return fmt.Errorf("update: %w", err)
+		}
+		pairs = pairs[:0]
+		for _, e := range entries {
+			dst := filepath.Join(filepath.Dir(target), e.Name())
+			if _, err := os.Stat(dst); err != nil && e.Name() != filepath.Base(target) {
+				continue // not installed here
+			}
+			pairs = append(pairs, [2]string{filepath.Join(filepath.Dir(staged), e.Name()), dst})
+		}
+	}
+	var backups [][2]string // {installed, backup}
+	for _, p := range pairs {
+		backup, err := Install(p[0], p[1])
+		if err != nil {
+			return errors.Join(err, rollBack(backups))
+		}
+		backups = append(backups, [2]string{p[1], backup})
+	}
+	if filepath.Ext(target) == ".app" {
+		_ = os.RemoveAll(backups[0][1]) // a second app in /Applications would confuse people
+	}
+	return nil
+}
+
+func rollBack(backups [][2]string) error {
+	var errs []error
+	for _, b := range slices.Backward(backups) {
+		installed, backup := b[0], b[1]
+		errs = append(errs, os.RemoveAll(installed), os.Rename(backup, installed))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("update: put back the old version: %w", err)
+	}
+	return nil
+}
+
+// watch checks now and every 6 hours, sooner after a failure (no network yet, say) or while
+// updates are off, and stops once an update is downloaded.
 func watch(ctx context.Context, client *http.Client, feed, dir, current string, enabled func() bool, staged *atomic.Value) {
 	for {
+		wait := 15 * time.Minute
 		if enabled() {
-			rel, err := Check(ctx, client, feed, current)
-			if err == nil && rel != nil {
-				if path, err := Stage(ctx, client, rel, dir); err == nil {
-					staged.Store(path)
-					ready.Store(rel.Version)
-					return
-				}
+			path, version, upToDate := fetch(ctx, client, feed, dir, current)
+			if path != "" {
+				staged.Store(path)
+				ready.Store(version)
+				return
+			}
+			if upToDate {
+				wait = 6 * time.Hour
 			}
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(6 * time.Hour):
+		case <-time.After(wait):
 		}
 	}
+}
+
+// fetch downloads a newer release if there is one: it returns where it was unpacked, or whether
+// the check worked and found nothing new.
+func fetch(ctx context.Context, client *http.Client, feed, dir, current string) (path, version string, upToDate bool) {
+	rel, err := Check(ctx, client, feed, current)
+	if err != nil || rel == nil {
+		return "", "", err == nil
+	}
+	path, err = Stage(ctx, client, rel, dir)
+	if err != nil {
+		return "", "", false
+	}
+	return path, rel.Version, false
 }

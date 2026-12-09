@@ -97,18 +97,22 @@ func Open(ctx context.Context, path string) (*Store, error) {
 func (s *Store) Version(ctx context.Context) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.watch == nil {
-		c, err := s.db.Conn(ctx)
-		if err != nil {
-			return 0, fmt.Errorf("version: %w", err)
+	ctx = context.WithoutCancel(ctx) // an aborted poll must not interrupt the kept connection
+	var err error
+	for range 2 { // a broken connection gets one fresh replacement
+		if s.watch == nil {
+			if s.watch, err = s.db.Conn(ctx); err != nil {
+				return 0, fmt.Errorf("version: %w", err)
+			}
 		}
-		s.watch = c
+		var v int64
+		if err = s.watch.QueryRowContext(ctx, "PRAGMA data_version").Scan(&v); err == nil {
+			return v, nil
+		}
+		_ = s.watch.Close() // broken: replace it
+		s.watch = nil
 	}
-	var v int64
-	if err := s.watch.QueryRowContext(ctx, "PRAGMA data_version").Scan(&v); err != nil {
-		return 0, fmt.Errorf("version: %w", err)
-	}
-	return v, nil
+	return 0, fmt.Errorf("version: %w", err)
 }
 
 // Close closes the database.

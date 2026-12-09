@@ -32,10 +32,11 @@ Linux)
   ;;
 *)
   arch=${2:?arch}
-  # ponytail: console program, so `reprise mcp` and the CLI work; double-clicking also shows a
-  # console window. Split into a windowsgui reprise.exe + console reprise-cli.exe if people mind.
-  CGO_ENABLED=0 go build -trimpath -ldflags "$ldflags" -o dist/reprise.exe ./cmd/reprise
-  (cd dist && 7z a -tzip "reprise_${version}_windows_${arch}.zip" reprise.exe >/dev/null)
-  rm dist/reprise.exe
+  # reprise.exe opens the app with no console window (Claude still runs it over pipes);
+  # reprise-cli.exe is the same program for terminals
+  CGO_ENABLED=0 go build -trimpath -ldflags "$ldflags -H windowsgui" -o dist/reprise.exe ./cmd/reprise
+  CGO_ENABLED=0 go build -trimpath -ldflags "$ldflags" -o dist/reprise-cli.exe ./cmd/reprise
+  (cd dist && 7z a -tzip "reprise_${version}_windows_${arch}.zip" reprise.exe reprise-cli.exe >/dev/null)
+  rm dist/reprise.exe dist/reprise-cli.exe
   ;;
 esac

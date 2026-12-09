@@ -109,6 +109,14 @@ func TestDesktopToolsDraftWithoutReplacingEdits(t *testing.T) {
 			t.Errorf("%s should fail: %s", name, out)
 		}
 	}
+	for name, args := range map[string]any{ // typos would save drafts nobody sees
+		"save_draft":    map[string]any{"id": id, "campaign": "Paris follow up", "draft": "Hi"},
+		"prepare_draft": map[string]any{"id": id, "campaign": "Paris follow-up", "channel": "gmail"},
+	} {
+		if out, ok := call(t, cs, name, args); ok {
+			t.Errorf("%s should fail: %s", name, out)
+		}
+	}
 }
 
 func TestFullToolsManageContactsAndCampaigns(t *testing.T) {

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -143,5 +145,61 @@ func needsUnixTools(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses Unix tools as a fake AI command")
+	}
+}
+
+func TestSendPrintsWhatItCannotHandOver(t *testing.T) {
+	needsUnixTools(t)
+	t.Setenv("REPRISE_HOME", t.TempDir())
+	mustCLI(t, "add", "--first-name", "Ada", "--linkedin-url", "https://www.linkedin.com/in/ada")
+	mustCLI(t, "config", "agent", "echo Hi Ada")
+	mustCLI(t, "draft", "1", "--channel", "linkedin")
+	t.Setenv("PATH", t.TempDir()) // no clipboard tool and no browser opener, like a server
+	out := mustCLI(t, "send", "1")
+	for _, want := range []string{"copy this message:\n\nHi Ada", "open this link: https://www.linkedin.com/in/ada", "sent? [y/N]"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestMCPOverStdio(t *testing.T) {
+	t.Setenv("REPRISE_HOME", t.TempDir())
+	for full, want := range map[bool]int{false: 6, true: 11} {
+		args := []string{"mcp"}
+		if full {
+			args = append(args, "--full")
+		}
+		inR, inW := io.Pipe()
+		outR, outW := io.Pipe()
+		done := make(chan error, 1)
+		go func() { done <- run(t.Context(), args, inR, outW) }()
+		replies := bufio.NewReader(outR)
+		// what Claude sends: start the session, then list the tools
+		for _, msg := range []string{
+			`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`,
+			`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+			`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		} {
+			if _, err := io.WriteString(inW, msg+"\n"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var tools string
+		for !strings.Contains(tools, `"id":2`) {
+			line, err := replies.ReadString('\n')
+			if err != nil {
+				t.Fatal(err)
+			}
+			tools = line
+		}
+		_ = inW.Close() // Claude closes the pipe: the server stops
+		go func() { _, _ = io.Copy(io.Discard, outR) }()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Count(tools, `"inputSchema"`); got != want || !strings.Contains(tools, "save_draft") {
+			t.Errorf("full=%v: %d tools in %s", full, got, tools)
+		}
 	}
 }

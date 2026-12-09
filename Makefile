@@ -1,12 +1,14 @@
 # Tool versions live here only; CI runs these same targets.
 GOLANGCI    := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-# the oldest macOS the desktop window supports; also silences linker warnings about newer SDK objects
+ifeq ($(shell uname -s),Darwin)
+# the oldest macOS the app supports (Go 1.27 needs 13); also silences linker warnings about newer SDK objects
 export MACOSX_DEPLOYMENT_TARGET := 13.0
 export CGO_LDFLAGS := -mmacosx-version-min=13.0
+endif
 GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
-COVERAGE_MIN := 80
+COVERAGE_MIN := 82
 
-.PHONY: all web build app run test lint fmt vuln check clean
+.PHONY: all web build app run test e2e lint fmt vuln check clean
 
 all: check build
 
@@ -31,7 +33,7 @@ run: build
 
 ## test: Go tests with the race detector; fails below COVERAGE_MIN percent
 test:
-	go test -race -coverprofile=coverage.out ./...
+	go test -race -coverpkg=./... -coverprofile=coverage.out ./...
 	@go tool cover -func=coverage.out | awk '/^total:/ { sub("%", "", $$3); \
 		if ($$3 + 0 < $(COVERAGE_MIN)) { print "coverage " $$3 "% is below $(COVERAGE_MIN)%"; exit 1 } \
 		print "coverage " $$3 "%" }'
@@ -51,7 +53,11 @@ vuln: web/node_modules
 	$(GOVULNCHECK) ./...
 	cd web && npm audit --audit-level=moderate
 
-check: lint test vuln
+## e2e: the real app in Chrome, with a fake AI tool, browser opener and clipboard
+e2e: build
+	cd web && ./node_modules/.bin/playwright test
+
+check: lint test vuln e2e
 
 clean:
 	rm -rf bin coverage.out web/dist/*.js

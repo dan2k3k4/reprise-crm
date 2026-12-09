@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // Version is the app's version, set by main. Claude Desktop needs one in the extension.
@@ -103,6 +104,10 @@ func self() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("find reprise itself: %w", err)
 	}
+	if strings.Contains(exe, "/AppTranslocation/") {
+		// macOS runs a downloaded app from a temporary copy that is gone after a restart
+		return "", errors.New("move Reprise to your Applications folder and open it from there first")
+	}
 	return exe, nil
 }
 
@@ -116,12 +121,21 @@ func UseLoginPath(ctx context.Context) {
 	if shell == "" {
 		shell = "/bin/zsh"
 	}
+	// a profile that waits for input or the network must not stop the app from opening
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	// markers, because profiles may print their own text; env works the same in fish, bash and zsh
 	//nolint:gosec // G204: the user's own login shell, printing PATH
-	out, err := exec.CommandContext(ctx, shell, "-l", "-c", `printf %s "$PATH"`).Output()
-	if err != nil || len(out) == 0 {
+	out, err := exec.CommandContext(ctx, shell, "-l", "-c", `printf '<<%s>>' "$(env | grep '^PATH=' | cut -d= -f2-)"`).Output()
+	if err != nil {
 		return
 	}
-	_ = os.Setenv("PATH", string(out)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	_, after, ok := strings.Cut(string(out), "<<")
+	path, _, closed := strings.Cut(after, ">>")
+	if !ok || !closed || path == "" {
+		return
+	}
+	_ = os.Setenv("PATH", path+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 // AskClaude copies a request for Claude and opens Claude Desktop, for people with no AI tool that

@@ -76,9 +76,19 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/** A button that stays disabled while its action runs, so a double click can't run it twice. */
 function button(text: string, onClick: () => unknown, className = ""): HTMLButtonElement {
   const b = el("button", { type: "button", textContent: text, className });
-  b.addEventListener("click", () => void onClick());
+  b.addEventListener("click", () => {
+    b.disabled = true;
+    Promise.resolve(onClick())
+      .catch((err: unknown) => {
+        say("#progress", errorText(err));
+      })
+      .finally(() => {
+        b.disabled = false;
+      });
+  });
   return b;
 }
 
@@ -325,15 +335,18 @@ const reload = async (): Promise<void> => {
 
 // --- queue -------------------------------------------------------------------
 
-async function loadQueue(): Promise<void> {
-  if (!campaign()) {
-    queue.items = [];
-  } else {
-    const { items } = await api<Page>(`/api/contacts?${query({ campaign: campaign(), size: 0 })}`);
-    queue.items = items.filter((c) => c.status === "new" || c.status === "drafted");
-  }
+let queueToken = 0;
+
+/** Loads the campaign's people still to write to. Polling passes onlyIfChanged to skip idle redraws. */
+async function loadQueue(onlyIfChanged = false): Promise<void> {
+  const token = ++queueToken;
+  const name = campaign();
+  const items = name ? (await api<Page>(`/api/contacts?${query({ campaign: name, size: 0 })}`)).items : [];
+  if (token !== queueToken) return; // a newer load already went out
+  const before = JSON.stringify(queue.items);
+  queue.items = items.filter((c) => c.status === "new" || c.status === "drafted");
   if (!queue.items.some((c) => c.id === queue.pick)) queue.pick = queue.items[0]?.id ?? null;
-  renderQueue();
+  if (!onlyIfChanged || JSON.stringify(queue.items) !== before) refreshQueue(-1); // never under someone typing
 }
 
 const statusOf = (c: Row): string => (queue.writing.has(c.id) ? "writing" : c.status);
@@ -477,7 +490,7 @@ function noDraftYet(c: Row): HTMLElement[] {
     el(
       "div",
       { className: "actions" },
-      button("Draft now", () => draftOne(c.id), "go"),
+      button("Draft now", () => draftOne(c), "go"),
       button("Add context", () => editContact(c.id)),
       button("Skip for now", () => skip(c), "quiet push"),
     ),
@@ -491,7 +504,13 @@ function draftEditor(c: Row): HTMLElement[] {
   area.addEventListener("input", () => {
     c.draft = area.value;
     clearTimeout(timer);
-    timer = setTimeout(() => void api(`/api/contacts/${String(c.id)}/message`, { draft: area.value, channel }), 600);
+    timer = setTimeout(() => {
+      api(`/api/contacts/${String(c.id)}/message`, { campaign: c.campaign, draft: area.value, channel }).catch(
+        (err: unknown) => {
+          say("#progress", `Your edit wasn't saved: ${errorText(err)}`);
+        },
+      );
+    }, 600);
   });
   return [
     el(
@@ -508,7 +527,7 @@ function draftEditor(c: Row): HTMLElement[] {
       { className: "actions" },
       button(channel === "email" ? "Open in Gmail" : "Copy and open LinkedIn", () => send(c), "strong"),
       button("Mark sent", () => markSent(c)),
-      button("Redo draft", () => draftOne(c.id)),
+      button("Redo draft", () => draftOne(c)),
       button("Skip for now", () => skip(c), "quiet push"),
     ),
   ];
@@ -530,12 +549,11 @@ function card(c: Row): HTMLElement {
         { className: "actions" },
         button(channelFor(c) === "email" ? "Open in Gmail" : "Copy and open", () => send(c), "strong"),
         button("Edit", () => {
-          state.layout = "list";
           queue.pick = c.id;
-          renderQueue();
+          setLayout("list");
           document.querySelector<HTMLTextAreaElement>("#q-draft")?.focus();
         }),
-        button("Redo", () => draftOne(c.id)),
+        button("Redo", () => draftOne(c)),
       ),
     );
   } else {
@@ -548,7 +566,7 @@ function card(c: Row): HTMLElement {
         "div",
         { className: "actions" },
         button("Add context", () => editContact(c.id)),
-        button("Draft now", () => draftOne(c.id), "go"),
+        button("Draft now", () => draftOne(c), "go"),
       ),
     );
   }
@@ -562,6 +580,7 @@ function replaceItem(row: Row): void {
 
 function removeItem(c: Row): void {
   const i = queue.items.findIndex((x) => x.id === c.id);
+  if (i < 0) return; // already gone, say after a reload
   queue.items.splice(i, 1);
   if (queue.pick === c.id) queue.pick = (queue.items[i] ?? queue.items[i - 1])?.id ?? null;
   renderQueue();
@@ -569,11 +588,13 @@ function removeItem(c: Row): void {
 
 type DraftResult = "ok" | "failed" | "stopped";
 
-async function draftOne(id: number, signal?: AbortSignal): Promise<DraftResult> {
+async function draftOne(c: Row, signal?: AbortSignal): Promise<DraftResult> {
+  const id = c.id;
   queue.writing.add(id);
   refreshQueue(id);
   try {
-    replaceItem(await api<Row>(`/api/contacts/${String(id)}/draft`, {}, signal));
+    replaceItem(await api<Row>(`/api/contacts/${String(id)}/draft`, { campaign: c.campaign }, signal));
+    if (!signal) void loadContacts(); // a run reloads once at the end
     return "ok";
   } catch (err) {
     if (signal?.aborted) return "stopped";
@@ -586,11 +607,11 @@ async function draftOne(id: number, signal?: AbortSignal): Promise<DraftResult> 
 }
 
 async function draftAll(): Promise<void> {
-  const ids = waiting().map((c) => c.id);
-  if (!ids.length) return;
+  const todo = waiting();
+  if (!todo.length) return;
   const tool = await api<Settings>("/api/settings");
   if (!tool.agent && !tool.detected) {
-    await api("/api/ask-claude", { campaign: campaign() });
+    await api("/api/ask-claude", { campaign: todo[0]?.campaign });
     say(
       "#progress",
       "No AI tool on this computer to run, so Claude Desktop will do it: the request is copied, paste it into a new chat there. Drafts appear here as Claude writes them. (Connect Claude Desktop in Settings first.)",
@@ -599,7 +620,7 @@ async function draftAll(): Promise<void> {
   }
   const run = new AbortController();
   queue.run = run;
-  const total = ids.length;
+  const total = todo.length;
   let done = 0;
   let failed = 0;
   const show = (): void => {
@@ -609,8 +630,8 @@ async function draftAll(): Promise<void> {
     say("#run-text", `${String(queue.writing.size)} writing now${failed ? ` · ${String(failed)} failed` : ""}`);
   };
   const worker = async (): Promise<void> => {
-    for (let id = ids.shift(); id !== undefined && !run.signal.aborted; id = ids.shift()) {
-      const result = await draftOne(id, run.signal);
+    for (let c = todo.shift(); c !== undefined && !run.signal.aborted; c = todo.shift()) {
+      const result = await draftOne(c, run.signal);
       if (result === "stopped") return;
       if (result === "failed") failed++;
       done++;
@@ -625,12 +646,22 @@ async function draftAll(): Promise<void> {
   $("#run").hidden = true;
   const failures = failed ? `, ${String(failed)} failed (try those one by one)` : "";
   say("#progress", `${run.signal.aborted ? "Stopped" : "Finished"}: ${String(done - failed)} drafted${failures}.`);
-  renderQueue();
+  refreshQueue(-1); // never under someone typing
+  void loadContacts();
 }
 
 async function send(c: Row): Promise<void> {
+  if (!c.draft.trim()) {
+    say("#progress", "Write or draft a message first.");
+    return;
+  }
   const channel = channelFor(c);
-  const saved = await api<Row>(`/api/contacts/${String(c.id)}/message`, { channel, draft: c.draft, status: "drafted" });
+  const saved = await api<Row>(`/api/contacts/${String(c.id)}/message`, {
+    campaign: c.campaign,
+    channel,
+    draft: c.draft,
+    status: "drafted",
+  });
   if (!saved.send_url) {
     say(
       "#progress",
@@ -651,16 +682,25 @@ async function send(c: Row): Promise<void> {
 const handOver = (c: Row): Promise<Row> => api<Row>(`/api/contacts/${String(c.id)}/send`, { campaign: c.campaign });
 
 async function markSent(c: Row): Promise<void> {
-  await api(`/api/contacts/${String(c.id)}/sent`, {});
+  await api(`/api/contacts/${String(c.id)}/sent`, { campaign: c.campaign });
   say("#progress", `Marked ${fullName(c)} as sent.`);
   removeItem(c);
   void loadContacts();
 }
 
 async function skip(c: Row): Promise<void> {
-  await api(`/api/contacts/${String(c.id)}/message`, { status: "skipped" });
+  await api(`/api/contacts/${String(c.id)}/message`, { campaign: c.campaign, status: "skipped" });
   say("#progress", `Skipped ${fullName(c)} for this campaign. Find them in Contacts with the "skipped" status.`);
   removeItem(c);
+  void loadContacts();
+}
+
+/** Switches the queue layout and remembers it, here and in Settings. */
+function setLayout(layout: Layout): void {
+  state.layout = layout;
+  prefs.set("queue-layout", layout);
+  select("#s-layout").value = layout;
+  renderQueue();
 }
 
 function editContact(id: number): void {
@@ -671,8 +711,7 @@ function editContact(id: number): void {
 function setupQueue(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-layout]")) {
     b.addEventListener("click", () => {
-      state.layout = b.dataset["layout"] === "cards" ? "cards" : "list";
-      renderQueue();
+      setLayout(b.dataset["layout"] === "cards" ? "cards" : "list");
     });
   }
   $("#draft-all").addEventListener("click", () => void draftAll());
@@ -1063,6 +1102,7 @@ function setupCampaigns(): void {
     void saveCampaign(e.currentTarget);
   });
   select("#campaign").addEventListener("change", () => {
+    queue.run?.abort(); // a run belongs to the campaign it started in
     state.page = 1;
     queue.pick = null;
     say("#progress", "");
@@ -1113,9 +1153,7 @@ function setupSettings(): void {
     prefs.set("home", home.value);
   });
   layout.addEventListener("change", () => {
-    prefs.set("queue-layout", layout.value);
-    state.layout = layout.value === "cards" ? "cards" : "list";
-    renderQueue();
+    setLayout(layout.value === "cards" ? "cards" : "list");
   });
 }
 
@@ -1130,7 +1168,7 @@ function showUpdates(u: Updates): void {
   const version = u.version === "dev" ? "a development build (it doesn't update)" : `version ${u.version}`;
   say(
     "#update-status",
-    `This is ${version}.${u.ready ? ` Version ${u.ready} is ready: it installs when you quit.` : ""}`,
+    `This is ${version}.${u.auto && u.ready ? ` Version ${u.ready} is ready: it installs when you quit.` : ""}`,
   );
 }
 
@@ -1185,21 +1223,23 @@ async function saveSettings(form: HTMLFormElement): Promise<void> {
 
 // --- live updates: drafts saved by Claude or the CLI show up on their own ------
 
+/** The data version the page shows; -1 until the first load. */
 let seenVersion = -1;
+const dataVersion = async (): Promise<number> => (await api<{ version: number }>("/api/version")).version;
+
+/** Reads the version before loading, so a change made while the page loads is still picked up. */
+async function firstLoad(): Promise<void> {
+  seenVersion = await dataVersion();
+  await reload();
+}
+
 async function checkForChanges(): Promise<void> {
-  if (document.hidden || queue.run) return;
-  const { version } = await api<{ version: number }>("/api/version");
-  const first = seenVersion < 0;
+  if (seenVersion < 0 || document.hidden || queue.run) return;
+  const version = await dataVersion();
   if (version === seenVersion) return;
   seenVersion = version;
-  if (first) return;
-  const before = JSON.stringify(queue.items);
   await loadMeta();
-  if (campaign()) {
-    const { items } = await api<Page>(`/api/contacts?${query({ campaign: campaign(), size: 0 })}`);
-    queue.items = items.filter((c) => c.status === "new" || c.status === "drafted");
-  }
-  if (JSON.stringify(queue.items) !== before) refreshQueue(-1); // never under someone typing
+  await loadQueue(true);
   void loadContacts();
 }
 
@@ -1223,7 +1263,7 @@ function start(): void {
   addEventListener("unhandledrejection", (e: PromiseRejectionEvent) => {
     say("#progress", errorText(e.reason));
   });
-  void reload();
+  void firstLoad();
   const check = (): void => {
     checkForChanges().catch(() => undefined); // offline for a moment: try again next time
   };

@@ -106,7 +106,11 @@ func cmdServe(ctx context.Context, a *app, args []string) error {
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
-	url := fmt.Sprintf("http://localhost:%d", *port)
+	listening := *port
+	if a, ok := ln.Addr().(*net.TCPAddr); ok {
+		listening = a.Port // the real port when --port 0
+	}
+	url := fmt.Sprintf("http://localhost:%d", listening)
 	fmt.Fprintf(a.out, "reprise is running on %s (Ctrl+C to stop)\n", url)
 	if !*noOpen {
 		if err := desktop.OpenURL(ctx, url); err != nil {
@@ -215,7 +219,7 @@ func cmdMCP(ctx context.Context, a *app, args []string) error {
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
-	return mcpserver.Run(ctx, a.st, version, *full)
+	return mcpserver.Run(ctx, a.st, version, *full, a.in, a.out)
 }
 
 func cmdEvents(ctx context.Context, a *app, _ []string) error {
@@ -236,7 +240,7 @@ func cmdList(ctx context.Context, a *app, args []string) error {
 	var f store.Filter
 	fs.StringVar(&f.Campaign, "campaign", "", "a campaign's audience")
 	fs.StringVar(&f.Event, "event", "", "only people tagged with this event")
-	fs.StringVar(&f.Status, "status", "", "new, drafted or sent")
+	fs.StringVar(&f.Status, "status", "", "new, drafted, sent or skipped")
 	fs.StringVar(&f.Search, "search", "", "match name, email, company, title or notes")
 	if _, err := parse(fs, args); err != nil {
 		return err
@@ -442,11 +446,20 @@ func cmdSend(ctx context.Context, a *app, args []string) error {
 	if r.Draft == "" {
 		return fmt.Errorf("no draft yet: run `reprise draft %d`", id)
 	}
-	if err := desktop.Send(ctx, &r); err != nil {
-		return err
+	target := compose.SendURL(&r)
+	if target == "" {
+		return errors.New("no email address or LinkedIn profile URL for this contact")
 	}
+	// with no clipboard or browser to hand it to (a server, say), print it instead
 	if r.Channel != compose.ChannelEmail {
-		fmt.Fprintln(a.out, "draft copied: on their profile, click Message and paste")
+		if err := desktop.CopyText(ctx, r.Draft); err != nil {
+			fmt.Fprintf(a.out, "copy this message:\n\n%s\n\n", r.Draft)
+		} else {
+			fmt.Fprintln(a.out, "draft copied: on their profile, click Message and paste")
+		}
+	}
+	if err := desktop.OpenURL(ctx, target); err != nil {
+		fmt.Fprintln(a.out, "open this link:", target)
 	}
 	fmt.Fprint(a.out, "sent? [y/N] ")
 	answer, _ := bufio.NewReader(a.in).ReadString('\n') // EOF counts as "no"
