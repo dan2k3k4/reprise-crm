@@ -11,15 +11,19 @@
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<a class="skip-link" href="#contacts-title">Skip to contacts</a>
+<a class="skip-link" href="#main">Skip to content</a>
 
 <header class="topbar">
-  <p class="brand">reprise<span>-crm</span></p>
+  <p class="brand">reprise<svg aria-hidden="true" viewBox="0 0 120 12"><path d="M2 8 C 30 3, 60 2, 90 5 S 112 9, 118 4"/></svg></p>
+  <nav class="views" aria-label="Sections">
+    <a href="#/queue">Queue <span id="queue-count" class="count"></span></a>
+    <a href="#/contacts">Contacts</a>
+    <a href="#/campaigns">Campaigns &amp; events</a>
+    <a href="#/settings">Settings</a>
+  </nav>
   <div class="actions">
-    <button type="button" id="open-import">Import CSV</button>
-    <button type="button" id="open-settings">Settings</button>
-    <button type="button" id="new-contact" class="primary">New contact</button>
-    <button type="button" id="theme" class="icon-button">
+    <button type="button" id="open-import" class="on-dark">Import CSV</button>
+    <button type="button" id="theme" class="icon-button on-dark">
       <span class="to-dark">
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
         <span class="visually-hidden">Switch to dark theme</span>
@@ -32,87 +36,168 @@
   </div>
 </header>
 
-<main>
-  <h1 class="visually-hidden">reprise</h1>
+<main id="main">
+  <p id="progress" class="notice" role="status"></p>
 
-  <section class="campaign-bar" aria-labelledby="campaign-label">
-    <div class="field">
-      <label id="campaign-label" for="campaign">Writing for</label>
-      <select id="campaign"></select>
+  <section id="queue" class="view" aria-labelledby="queue-title">
+    <div class="view-head">
+      <div>
+        <p id="queue-sub" class="eyebrow"></p>
+        <h1 id="queue-title" tabindex="-1">Queue</h1>
+      </div>
+      <div class="row">
+        <div class="segmented" role="group" aria-label="Layout">
+          <button type="button" data-layout="list" aria-pressed="true">List</button>
+          <button type="button" data-layout="cards" aria-pressed="false">Cards</button>
+        </div>
+        <div class="field">
+          <label for="campaign">Campaign</label>
+          <select id="campaign"></select>
+        </div>
+        <button type="button" id="edit-campaign">Edit brief</button>
+        <button type="button" id="draft-all" class="go">Draft all</button>
+      </div>
     </div>
-    <p id="campaign-summary" class="muted"></p>
-    <div class="actions">
-      <button type="button" id="edit-campaign">Edit campaign</button>
-      <button type="button" id="new-campaign">New campaign</button>
-      <button type="button" id="draft-all" class="primary">Draft all new</button>
+    <div id="run" class="run" hidden>
+      <p class="run-count"><strong id="run-done">0</strong><span>/<span id="run-total">0</span></span></p>
+      <progress id="run-progress" aria-label="Drafts finished" value="0" max="1"></progress>
+      <p id="run-text"></p>
+      <button type="button" id="run-cancel" class="on-dark">Cancel</button>
     </div>
-    <p id="progress" class="muted" role="status"></p>
+    <div id="queue-body"></div>
   </section>
 
-  <div class="layout">
-    <section class="panel" aria-labelledby="contacts-title">
-      <div class="panel-head">
-        <h2 id="contacts-title" tabindex="-1">Contacts <span id="count" class="muted"></span></h2>
-        <search class="filters">
-          <div class="field grow">
-            <label for="q">Find</label>
-            <input type="search" id="q" placeholder="Name, company, title, notes" autocomplete="off">
+  <section id="contacts" class="view" aria-labelledby="contacts-title" hidden>
+    <div class="layout">
+      <section class="panel" aria-labelledby="contacts-title">
+        <div class="panel-head">
+          <div class="row spread">
+            <h1 id="contacts-title" tabindex="-1">Contacts <span id="count" class="muted"></span></h1>
+            <button type="button" id="new-contact" class="strong">New contact</button>
+          </div>
+          <search class="filters">
+            <div class="field grow">
+              <label for="q">Find</label>
+              <input type="search" id="q" placeholder="Name, company, title, notes" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="f-event">Event</label>
+              <select id="f-event"></select>
+            </div>
+            <div class="field">
+              <label for="f-status">Status</label>
+              <select id="f-status">
+                <option value="">Any</option><option>new</option><option>drafted</option><option>sent</option><option>skipped</option>
+              </select>
+            </div>
+          </search>
+        </div>
+
+        <div id="bulk" class="bulk" hidden>
+          <p id="selected-count"></p>
+          <div class="field inline">
+            <label for="bulk-event">Event</label>
+            <input id="bulk-event" list="event-list" placeholder="e.g. Drupal AI Summit Paris">
+          </div>
+          <button type="button" id="bulk-tag" class="strong">Tag</button>
+          <button type="button" id="bulk-untag">Remove tag</button>
+          <button type="button" id="bulk-clear" class="quiet">Clear selection</button>
+        </div>
+
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="contacts-title">
+          <table>
+            <thead>
+              <tr>
+                <td class="check"><label class="hit"><input type="checkbox" id="select-page" aria-label="Select everyone on this page"></label></td>
+                <th scope="col">Name</th>
+                <th scope="col">Company</th>
+                <th scope="col">Events</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <p id="empty" class="empty" hidden>No contacts match. Import a CSV or change the filters.</p>
+        </div>
+
+        <nav class="pager" aria-label="Pages">
+          <button type="button" id="prev">Previous</button>
+          <p id="page-info" aria-live="polite"></p>
+          <button type="button" id="next">Next</button>
+          <div class="field inline">
+            <label for="size">Per page</label>
+            <select id="size"><option>25</option><option selected>50</option><option>100</option></select>
+          </div>
+        </nav>
+      </section>
+
+      <section id="detail" class="panel detail" aria-label="Contact details">
+        <p class="placeholder">Pick someone from the list to see their details and write to them.</p>
+      </section>
+    </div>
+  </section>
+
+  <section id="campaigns" class="view" aria-labelledby="campaigns-title" hidden>
+    <div class="view-head">
+      <h1 id="campaigns-title" tabindex="-1">Campaigns</h1>
+      <button type="button" id="new-campaign" class="go">New campaign</button>
+    </div>
+    <ul id="campaign-cards" class="tiles"></ul>
+    <h2 class="section-title">Events</h2>
+    <ul id="event-cards" class="tiles small"></ul>
+  </section>
+
+  <section id="settings" class="view" aria-labelledby="settings-title" hidden>
+    <div class="view-head">
+      <h1 id="settings-title" tabindex="-1">Settings</h1>
+    </div>
+    <div class="settings">
+      <form id="settings-form" class="panel">
+        <h2>Drafting</h2>
+        <fieldset>
+          <legend>AI tool</legend>
+          <div class="field">
+            <label for="s-preset">Tool</label>
+            <select id="s-preset"></select>
           </div>
           <div class="field">
-            <label for="f-event">Event</label>
-            <select id="f-event"></select>
+            <label for="s-agent">Command <span class="muted">(the prompt goes on stdin, or where you write {prompt})</span></label>
+            <input id="s-agent" name="agent" placeholder="Empty: use the first tool found on this computer" autocomplete="off" spellcheck="false">
           </div>
-          <div class="field">
-            <label for="f-status">Status</label>
-            <select id="f-status">
-              <option value="">Any</option><option>new</option><option>drafted</option><option>sent</option>
-            </select>
+          <div class="row">
+            <button type="button" id="s-test">Test</button>
+            <p id="s-test-result" class="muted" role="status"></p>
           </div>
-        </search>
-      </div>
-
-      <div id="bulk" class="bulk" hidden>
-        <p id="selected-count"></p>
-        <div class="field inline">
-          <label for="bulk-event">Event</label>
-          <input id="bulk-event" list="event-list" placeholder="e.g. Drupal AI Summit Paris">
+        </fieldset>
+        <div class="field">
+          <label for="s-samples">Your writing voice: paste 20 to 50 messages you've sent</label>
+          <textarea id="s-samples" name="samples" rows="8" placeholder="Hi Sarah, great meeting you at DrupalCon yesterday! ..."></textarea>
         </div>
-        <button type="button" id="bulk-tag" class="primary">Tag</button>
-        <button type="button" id="bulk-untag">Remove tag</button>
-        <button type="button" id="bulk-clear" class="quiet">Clear selection</button>
-      </div>
-
-      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="contacts-title">
-        <table>
-          <thead>
-            <tr>
-              <td class="check"><label class="hit"><input type="checkbox" id="select-page" aria-label="Select everyone on this page"></label></td>
-              <th scope="col">Name</th>
-              <th scope="col">Company</th>
-              <th scope="col">Events</th>
-              <th scope="col">Status</th>
-            </tr>
-          </thead>
-          <tbody id="rows"></tbody>
-        </table>
-        <p id="empty" class="empty" hidden>No contacts match. Import a CSV or change the filters.</p>
-      </div>
-
-      <nav class="pager" aria-label="Pages">
-        <button type="button" id="prev">Previous</button>
-        <p id="page-info" aria-live="polite"></p>
-        <button type="button" id="next">Next</button>
-        <div class="field inline">
-          <label for="size">Per page</label>
-          <select id="size"><option>25</option><option selected>50</option><option>100</option></select>
+        <div class="field">
+          <label for="s-instructions">Instructions for every draft <span class="muted">(optional)</span></label>
+          <textarea id="s-instructions" name="instructions" rows="3" placeholder="e.g. Search my Goldfish memory for the person before writing. Never use em dashes."></textarea>
         </div>
-      </nav>
-    </section>
-
-    <section id="detail" class="panel detail" aria-label="Contact details">
-      <p class="placeholder">Pick someone from the list to see their details and write to them.</p>
-    </section>
-  </div>
+        <p class="form-error" role="alert"></p>
+        <div class="actions"><button type="submit" class="strong">Save drafting settings</button></div>
+      </form>
+      <div class="panel">
+        <h2>Display</h2>
+        <p class="muted">Saved on this computer straight away.</p>
+        <div class="field">
+          <label for="s-home">Open on</label>
+          <select id="s-home">
+            <option value="queue">Queue</option><option value="contacts">Contacts</option><option value="campaigns">Campaigns &amp; events</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="s-layout">Queue layout</label>
+          <select id="s-layout">
+            <option value="list">List: one draft at a time</option><option value="cards">Cards: three or more per row</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </section>
 </main>
 
 <datalist id="event-list"></datalist>
@@ -132,7 +217,7 @@
     <p class="form-error" role="alert"></p>
     <div class="actions end">
       <button type="button" class="quiet" data-close>Cancel</button>
-      <button type="submit" class="primary">Import</button>
+      <button type="submit" class="strong">Import</button>
     </div>
   </form>
 </dialog>
@@ -172,44 +257,11 @@
     <p class="form-error" role="alert"></p>
     <div class="actions end">
       <button type="button" class="quiet" data-close>Cancel</button>
-      <button type="submit" class="primary">Save campaign</button>
+      <button type="submit" class="strong">Save campaign</button>
     </div>
   </form>
 </dialog>
 
-<dialog id="settings-dialog" aria-labelledby="settings-title" closedby="closerequest">
-  <form id="settings-form">
-    <h1 id="settings-title">Settings</h1>
-    <fieldset>
-      <legend>AI tool for drafting</legend>
-      <div class="field">
-        <label for="s-preset">Tool</label>
-        <select id="s-preset"></select>
-      </div>
-      <div class="field">
-        <label for="s-agent">Command <span class="muted">(the prompt goes on stdin, or where you write {prompt})</span></label>
-        <input id="s-agent" name="agent" placeholder="Empty: use the first tool found on this computer" autocomplete="off" spellcheck="false">
-      </div>
-      <div class="row">
-        <button type="button" id="s-test">Test</button>
-        <p id="s-test-result" class="muted" role="status"></p>
-      </div>
-    </fieldset>
-    <div class="field">
-      <label for="s-samples">Your writing voice: paste 20 to 50 messages you've sent</label>
-      <textarea id="s-samples" name="samples" rows="8" placeholder="Hi Sarah, great meeting you at DrupalCon yesterday! ..."></textarea>
-    </div>
-    <div class="field">
-      <label for="s-instructions">Instructions for every draft <span class="muted">(optional)</span></label>
-      <textarea id="s-instructions" name="instructions" rows="3" placeholder="e.g. Search my Goldfish memory for the person before writing. Never use em dashes."></textarea>
-    </div>
-    <p class="form-error" role="alert"></p>
-    <div class="actions end">
-      <button type="button" class="quiet" data-close>Cancel</button>
-      <button type="submit" class="primary">Save settings</button>
-    </div>
-  </form>
-</dialog>
 
 <template id="contact-tpl">
   <header class="detail-head">
@@ -251,14 +303,14 @@
         <label for="d-channel">Send by</label>
         <select id="d-channel"><option value="linkedin">LinkedIn</option><option value="email">Email</option></select>
       </div>
-      <button type="button" id="draft-btn" class="primary">Draft with Claude</button>
+      <button type="button" id="draft-btn" class="strong">Draft it</button>
     </div>
     <div class="field">
       <label for="draft">Draft</label>
       <textarea id="draft" rows="10"></textarea>
     </div>
     <div class="actions">
-      <button type="button" id="send-btn" class="primary">Copy &amp; open</button>
+      <button type="button" id="send-btn" class="strong">Copy &amp; open</button>
       <button type="button" id="sent-btn">Mark sent</button>
     </div>
   </section>

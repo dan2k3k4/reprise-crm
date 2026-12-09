@@ -37,7 +37,7 @@ type Row struct {
 	Campaign      string   `json:"campaign"`
 	Channel       string   `json:"channel"`
 	Draft         string   `json:"draft"`
-	Status        string   `json:"status"` // new, drafted or sent
+	Status        string   `json:"status"` // new, drafted, sent or skipped
 	SentAt        string   `json:"sent_at"`
 	LastContacted string   `json:"last_contacted"` // latest sent_at across all campaigns
 }

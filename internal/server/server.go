@@ -46,6 +46,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /{$}", s.file("static/index.html", "text/html"))
 	mux.HandleFunc("GET /app.css", s.file("static/app.css", "text/css"))
 	mux.HandleFunc("GET /app.js", s.file("dist/app.js", "text/javascript"))
+	mux.HandleFunc("GET /bricolage.woff2", s.file("static/bricolage.woff2", "font/woff2"))
 
 	mux.HandleFunc("GET /api/contacts", s.api(s.listContacts))
 	mux.HandleFunc("GET /api/contacts/{id}", s.api(s.getContact))
@@ -75,7 +76,7 @@ func contentSecurityPolicy(index []byte) string {
 		sum := sha256.Sum256(m[1])
 		hashes = append(hashes, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
 	}
-	return "default-src 'none'; script-src 'self' " + strings.Join(hashes, " ") + "; style-src 'self'; " +
+	return "default-src 'none'; script-src 'self' " + strings.Join(hashes, " ") + "; style-src 'self'; font-src 'self'; " +
 		"connect-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; " +
 		"require-trusted-types-for 'script'; trusted-types 'none'"
 }

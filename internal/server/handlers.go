@@ -168,7 +168,7 @@ type messageInput struct {
 	store.Message
 }
 
-var statuses = map[string]bool{"new": true, "drafted": true, "sent": true}
+var statuses = map[string]bool{"new": true, "drafted": true, "sent": true, "skipped": true}
 
 func (s *Server) saveMessage(r *http.Request) (any, error) {
 	id, err := pathID(r)
@@ -180,7 +180,7 @@ func (s *Server) saveMessage(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if in.Status != nil && !statuses[*in.Status] {
-		return nil, store.Invalid("status must be new, drafted or sent")
+		return nil, store.Invalid("status must be new, drafted, sent or skipped")
 	}
 	if in.Channel != nil && *in.Channel != compose.ChannelLinkedIn && *in.Channel != compose.ChannelEmail {
 		return nil, store.Invalid("channel must be linkedin or email")

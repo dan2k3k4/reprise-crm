@@ -1,6 +1,7 @@
 // reprise web app. DOM is built with textContent and element APIs only: the CSP enforces Trusted
 // Types, so any innerHTML would throw.
 
+type Status = "new" | "drafted" | "sent" | "skipped";
 interface Row {
   id: number;
   first_name: string;
@@ -16,7 +17,7 @@ interface Row {
   campaign: string;
   channel: string;
   draft: string;
-  status: "new" | "drafted" | "sent";
+  status: Status;
   last_contacted: string;
   send_url: string;
   created?: boolean;
@@ -54,6 +55,8 @@ interface ImportResult {
   skipped: number;
 }
 type Draftable = Pick<Row, "events"> & Partial<Row>;
+type View = "queue" | "contacts" | "campaigns" | "settings";
+type Layout = "list" | "cards";
 
 // --- DOM helpers -------------------------------------------------------------
 
@@ -73,6 +76,12 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+function button(text: string, onClick: () => unknown, className = ""): HTMLButtonElement {
+  const b = el("button", { type: "button", textContent: text, className });
+  b.addEventListener("click", () => void onClick());
+  return b;
+}
+
 function say(selector: string, text: string): void {
   const node = document.querySelector(selector);
   if (node) node.textContent = text;
@@ -83,6 +92,13 @@ const select = (selector: string, root?: ParentNode): HTMLSelectElement => $<HTM
 const textarea = (selector: string, root?: ParentNode): HTMLTextAreaElement => $<HTMLTextAreaElement>(selector, root);
 const fullName = (c: Partial<Row>): string =>
   `${c.first_name ?? ""} ${c.last_name ?? ""}`.trim() || (c.email ?? "") || "Unnamed";
+const initials = (c: Partial<Row>): string =>
+  fullName(c)
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase())
+    .join("");
+const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** Form fields as strings (file inputs are skipped). */
 function formValues(form: HTMLFormElement): Record<string, string> {
@@ -107,6 +123,24 @@ function fillForm(form: HTMLFormElement, values: object): void {
   }
 }
 
+/** Display preferences live in this browser only; storage can be blocked, so failures are ignored. */
+const prefs = {
+  get(key: string): string {
+    try {
+      return localStorage.getItem(key) ?? "";
+    } catch {
+      return "";
+    }
+  },
+  set(key: string, value: string): void {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // keep it for this visit only
+    }
+  },
+};
+
 // --- API ---------------------------------------------------------------------
 
 const campaign = (): string => select("#campaign").value;
@@ -117,20 +151,21 @@ function errorMessage(data: unknown, fallback: string): string {
 }
 
 /** Calls our own API. Responses are trusted to match T: they come from the Go server in this binary. */
-async function api<T>(path: string, body?: object): Promise<T> {
+async function api<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
+  const init: RequestInit =
+    body === undefined
+      ? {}
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ campaign: campaign(), ...body }),
+        };
+  if (signal) init.signal = signal;
   let res: Response;
   try {
-    res = await fetch(
-      path,
-      body === undefined
-        ? {}
-        : {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ campaign: campaign(), ...body }),
-          },
-    );
-  } catch {
+    res = await fetch(path, init);
+  } catch (err) {
+    if (signal?.aborted) throw err;
     throw new Error("Can't reach reprise. Is `reprise serve` still running in your terminal?");
   }
   const data: unknown = await res.json().catch(() => ({}));
@@ -151,11 +186,62 @@ const state = {
   events: [] as EventCount[],
   selected: new Set<number>(),
   current: null as Row | null,
+  layout: (prefs.get("queue-layout") === "cards" ? "cards" : "list") as Layout,
+};
+
+/** The follow-up queue: people in the campaign still to write to. */
+const queue = {
+  items: [] as Row[],
+  pick: null as number | null,
+  writing: new Set<number>(),
+  run: null as AbortController | null,
 };
 
 const pageSize = (): number => Number(select("#size").value);
 const pageCount = (): number => Math.max(1, Math.ceil(state.total / pageSize()));
 const currentCampaign = (): Campaign | undefined => state.campaigns.find((c) => c.name === campaign());
+const channelFor = (c: Partial<Row>): string =>
+  c.channel || currentCampaign()?.channel || (c.linkedin_url || !c.email ? "linkedin" : "email");
+
+function audienceText(c: Campaign): string {
+  const who = [c.event && `people from ${c.event}`, c.since && `connected since ${c.since}`].filter(Boolean).join(", ");
+  return who ? who.charAt(0).toUpperCase() + who.slice(1) : "Everyone";
+}
+
+// --- views (#/queue, #/contacts, …) -------------------------------------------
+
+const VIEWS: readonly View[] = ["queue", "contacts", "campaigns", "settings"];
+const isView = (v: string): v is View => (VIEWS as readonly string[]).includes(v);
+
+function currentView(): View {
+  const hash = location.hash.replace(/^#\/?/, "");
+  if (isView(hash)) return hash;
+  const home = prefs.get("home");
+  return isView(home) ? home : "queue";
+}
+
+const goTo = (view: View): void => {
+  location.hash = `#/${view}`;
+};
+
+function showView(focus: boolean): void {
+  const view = currentView();
+  for (const v of VIEWS) $(`#${v}`).hidden = v !== view;
+  for (const a of document.querySelectorAll<HTMLAnchorElement>(".views a")) {
+    if (a.hash === `#/${view}`) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  say("#progress", "");
+  if (view === "settings") void loadSettings();
+  if (focus) $(`#${view}-title`).focus();
+}
+
+function setupViews(): void {
+  addEventListener("hashchange", () => {
+    showView(true);
+  });
+  showView(false);
+}
 
 // --- theme (two states: follow the system, or its opposite) -------------------
 
@@ -192,18 +278,21 @@ async function loadMeta(): Promise<void> {
     api<Campaign[]>("/api/campaigns"),
     api<EventCount[]>("/api/events"),
   ]);
+  const camp = select("#campaign");
+  const first = !camp.options.length; // first load: open the newest campaign rather than none
   fillSelect(
-    select("#campaign"),
+    camp,
     state.campaigns.map((c) => new Option(c.name)),
     new Option("One-off messages", ""),
   );
+  if (first && state.campaigns[0]) camp.value = state.campaigns[0].name;
   fillSelect(
     select("#f-event"),
     state.events.map((e) => new Option(`${e.name} (${String(e.count)})`, e.name)),
     new Option("Any", ""),
   );
   $("#event-list").replaceChildren(...state.events.map((e) => new Option(e.name)));
-  renderCampaign();
+  renderTiles();
 }
 
 let loadToken = 0;
@@ -230,25 +319,421 @@ async function loadContacts(): Promise<void> {
 }
 
 const reload = async (): Promise<void> => {
-  await Promise.all([loadMeta(), loadContacts()]);
+  await loadMeta();
+  await Promise.all([loadContacts(), loadQueue()]);
 };
 
-// --- campaign bar -------------------------------------------------------------
+// --- queue -------------------------------------------------------------------
 
-function renderCampaign(): void {
-  const c = currentCampaign();
-  $("#edit-campaign").hidden = !c;
-  $("#draft-all").hidden = !c;
-  if (!c) {
-    say("#campaign-summary", "Messages to one person at a time. Pick or create a campaign to write to a group.");
-    return;
+async function loadQueue(): Promise<void> {
+  if (!campaign()) {
+    queue.items = [];
+  } else {
+    const { items } = await api<Page>(`/api/contacts?${query({ campaign: campaign(), size: 0 })}`);
+    queue.items = items.filter((c) => c.status === "new" || c.status === "drafted");
   }
-  const who = [c.event && `people from ${c.event}`, c.since && `connected since ${c.since}`].filter(Boolean).join(", ");
-  const audience = who ? who.charAt(0).toUpperCase() + who.slice(1) : "Everyone";
-  say("#campaign-summary", `${audience}. ${c.brief || "No brief yet."}`);
+  if (!queue.items.some((c) => c.id === queue.pick)) queue.pick = queue.items[0]?.id ?? null;
+  renderQueue();
 }
 
-// --- table -------------------------------------------------------------------
+const statusOf = (c: Row): string => (queue.writing.has(c.id) ? "writing" : c.status);
+const statusLabel: Record<string, string> = { new: "Waiting", drafted: "Drafted", writing: "Writing…" };
+const waiting = (): Row[] => queue.items.filter((c) => c.status === "new" && !queue.writing.has(c.id));
+
+function renderQueueHead(): void {
+  const c = currentCampaign();
+  const n = queue.items.length;
+  say("#queue-count", c && n ? String(n) : "");
+  say("#queue-title", !c ? "Queue" : n ? `${String(n)} to follow up` : "All caught up");
+  say("#queue-sub", c ? `${c.name} · ${audienceText(c)}` : "");
+  $("#edit-campaign").hidden = !c;
+  const all = $<HTMLButtonElement>("#draft-all");
+  const todo = waiting().length;
+  all.hidden = !c;
+  all.disabled = todo === 0 || queue.run !== null;
+  all.textContent = queue.run ? "Drafting…" : todo ? `Draft all ${String(todo)}` : "All drafted";
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-layout]")) {
+    b.setAttribute("aria-pressed", String(b.dataset["layout"] === state.layout));
+  }
+}
+
+function renderQueue(): void {
+  renderQueueHead();
+  const body = $("#queue-body");
+  if (!currentCampaign()) {
+    body.replaceChildren(
+      emptyState(
+        "Pick a campaign above, or start one, to see who to write to.",
+        button("New campaign", () => {
+          openCampaign({});
+        }),
+      ),
+    );
+  } else if (!queue.items.length) {
+    body.replaceChildren(
+      emptyState("Everyone in this campaign has been messaged or skipped. Time to meet more people."),
+    );
+  } else {
+    body.replaceChildren(state.layout === "cards" ? cardsView() : listView());
+  }
+}
+
+/** After one person changes: redraw, but never under someone typing in a draft. */
+function refreshQueue(changed: number): void {
+  const typing = document.activeElement instanceof HTMLTextAreaElement && document.activeElement.closest(".sheet");
+  if (state.layout === "list" && typing && queue.pick !== changed) {
+    renderQueueHead();
+    document.querySelector(".people")?.replaceWith(peopleList());
+    return;
+  }
+  renderQueue();
+}
+
+function emptyState(text: string, ...actions: HTMLElement[]): HTMLElement {
+  return el("div", { className: "empty" }, el("p", { textContent: text }), ...actions);
+}
+
+function avatar(c: Row, big = false): HTMLElement {
+  const a = el("span", { className: `avatar ${statusOf(c)}${big ? " big" : ""}`, textContent: initials(c) });
+  a.setAttribute("aria-hidden", "true");
+  return a;
+}
+
+function who(c: Row, heading: "h2" | "strong", big = false): HTMLElement {
+  const role = [c.title, c.company].filter(Boolean).join(" · ");
+  const status = statusOf(c);
+  return el(
+    "div",
+    { className: "who" },
+    avatar(c, big),
+    el("div", {}, el(heading, { textContent: fullName(c) }), el("small", { textContent: role })),
+    el("span", { className: `badge ${status}`, textContent: statusLabel[status] ?? status }),
+  );
+}
+
+function listView(): HTMLElement {
+  const picked = queue.items.find((c) => c.id === queue.pick) ?? queue.items[0];
+  return el("div", { className: "split" }, peopleList(), picked ? sheet(picked) : el("div"));
+}
+
+function peopleList(): HTMLElement {
+  const list = el(
+    "ul",
+    { className: "people" },
+    ...queue.items.map((c) => {
+      const b = el("button", { type: "button" }, who(c, "strong"));
+      b.dataset["id"] = String(c.id);
+      if (c.id === queue.pick) b.setAttribute("aria-current", "true");
+      b.addEventListener("click", () => {
+        pick(c.id);
+      });
+      return el("li", {}, b);
+    }),
+  );
+  list.setAttribute("aria-label", "People to write to");
+  return list;
+}
+
+function pick(id: number): void {
+  queue.pick = id;
+  for (const b of document.querySelectorAll<HTMLButtonElement>(".people button")) {
+    if (b.dataset["id"] === String(id)) b.setAttribute("aria-current", "true");
+    else b.removeAttribute("aria-current");
+  }
+  const c = queue.items.find((x) => x.id === id);
+  if (c) document.querySelector(".sheet")?.replaceWith(sheet(c));
+}
+
+function writingLines(): HTMLElement {
+  const lines = el("div", { className: "writing-lines" }, el("span"), el("span"), el("span"), el("span"));
+  lines.setAttribute("aria-hidden", "true");
+  return lines;
+}
+
+function sheet(c: Row): HTMLElement {
+  const facts = [
+    ...c.events,
+    c.context && `Context: ${c.context}`,
+    c.last_contacted ? `Last messaged ${c.last_contacted}` : "Never messaged",
+  ].filter(Boolean);
+  const out = el(
+    "article",
+    { className: "sheet" },
+    who(c, "h2", true),
+    el("ul", { className: "chips" }, ...facts.map((t) => el("li", { textContent: t }))),
+  );
+  if (queue.writing.has(c.id)) out.append(writingLines());
+  else if (!c.draft) out.append(...noDraftYet(c));
+  else out.append(...draftEditor(c));
+  return out;
+}
+
+function noDraftYet(c: Row): HTMLElement[] {
+  return [
+    el("p", {
+      className: "muted",
+      textContent: "No draft yet. Add context first to make it more personal, or draft it now.",
+    }),
+    el(
+      "div",
+      { className: "actions" },
+      button("Draft now", () => draftOne(c.id), "go"),
+      button("Add context", () => editContact(c.id)),
+      button("Skip for now", () => skip(c), "quiet push"),
+    ),
+  ];
+}
+
+function draftEditor(c: Row): HTMLElement[] {
+  const channel = channelFor(c);
+  const area = el("textarea", { id: "q-draft", rows: 9, value: c.draft });
+  let timer: number | undefined;
+  area.addEventListener("input", () => {
+    c.draft = area.value;
+    clearTimeout(timer);
+    timer = setTimeout(() => void api(`/api/contacts/${String(c.id)}/message`, { draft: area.value, channel }), 600);
+  });
+  return [
+    el(
+      "div",
+      { className: "field" },
+      el("label", {
+        htmlFor: "q-draft",
+        textContent: `${channel === "email" ? "Email" : "LinkedIn message"} · edits save as you type`,
+      }),
+      area,
+    ),
+    el(
+      "div",
+      { className: "actions" },
+      button(channel === "email" ? "Open in Gmail" : "Copy and open LinkedIn", () => send(c), "strong"),
+      button("Mark sent", () => markSent(c)),
+      button("Redo draft", () => draftOne(c.id)),
+      button("Skip for now", () => skip(c), "quiet push"),
+    ),
+  ];
+}
+
+function cardsView(): HTMLElement {
+  return el("ul", { className: "cards" }, ...queue.items.map(card));
+}
+
+function card(c: Row): HTMLElement {
+  const li = el("li", { className: "card" }, who(c, "h2"));
+  if (queue.writing.has(c.id)) {
+    li.append(writingLines());
+  } else if (c.draft) {
+    li.append(
+      el("p", { className: "excerpt", textContent: c.draft }),
+      el(
+        "div",
+        { className: "actions" },
+        button(channelFor(c) === "email" ? "Open in Gmail" : "Copy and open", () => send(c), "strong"),
+        button("Edit", () => {
+          state.layout = "list";
+          queue.pick = c.id;
+          renderQueue();
+          document.querySelector<HTMLTextAreaElement>("#q-draft")?.focus();
+        }),
+        button("Redo", () => draftOne(c.id)),
+      ),
+    );
+  } else {
+    li.append(
+      el("p", {
+        className: "excerpt muted",
+        textContent: "In line for a draft. Add context first to make it more personal.",
+      }),
+      el(
+        "div",
+        { className: "actions" },
+        button("Add context", () => editContact(c.id)),
+        button("Draft now", () => draftOne(c.id), "go"),
+      ),
+    );
+  }
+  return li;
+}
+
+function replaceItem(row: Row): void {
+  const i = queue.items.findIndex((c) => c.id === row.id);
+  if (i >= 0) queue.items[i] = row;
+}
+
+function removeItem(c: Row): void {
+  const i = queue.items.findIndex((x) => x.id === c.id);
+  queue.items.splice(i, 1);
+  if (queue.pick === c.id) queue.pick = (queue.items[i] ?? queue.items[i - 1])?.id ?? null;
+  renderQueue();
+}
+
+type DraftResult = "ok" | "failed" | "stopped";
+
+async function draftOne(id: number, signal?: AbortSignal): Promise<DraftResult> {
+  queue.writing.add(id);
+  refreshQueue(id);
+  try {
+    replaceItem(await api<Row>(`/api/contacts/${String(id)}/draft`, {}, signal));
+    return "ok";
+  } catch (err) {
+    if (signal?.aborted) return "stopped";
+    say("#progress", errorText(err));
+    return "failed";
+  } finally {
+    queue.writing.delete(id);
+    refreshQueue(id);
+  }
+}
+
+async function draftAll(): Promise<void> {
+  const ids = waiting().map((c) => c.id);
+  if (!ids.length) return;
+  const run = new AbortController();
+  queue.run = run;
+  const total = ids.length;
+  let done = 0;
+  let failed = 0;
+  const show = (): void => {
+    say("#run-done", String(done));
+    say("#run-total", String(total));
+    Object.assign($<HTMLProgressElement>("#run-progress"), { max: total, value: done });
+    say("#run-text", `${String(queue.writing.size)} writing now${failed ? ` · ${String(failed)} failed` : ""}`);
+  };
+  const worker = async (): Promise<void> => {
+    for (let id = ids.shift(); id !== undefined && !run.signal.aborted; id = ids.shift()) {
+      const result = await draftOne(id, run.signal);
+      if (result === "stopped") return;
+      if (result === "failed") failed++;
+      done++;
+      show();
+    }
+  };
+  $("#run").hidden = false;
+  say("#progress", "");
+  show();
+  await Promise.all(Array.from({ length: 4 }, worker)); // same as the CLI's 4 workers
+  queue.run = null;
+  $("#run").hidden = true;
+  const failures = failed ? `, ${String(failed)} failed (try those one by one)` : "";
+  say("#progress", `${run.signal.aborted ? "Stopped" : "Finished"}: ${String(done - failed)} drafted${failures}.`);
+  renderQueue();
+}
+
+async function send(c: Row): Promise<void> {
+  const channel = channelFor(c);
+  const saved = await api<Row>(`/api/contacts/${String(c.id)}/message`, { channel, draft: c.draft, status: "drafted" });
+  if (!saved.send_url) {
+    say(
+      "#progress",
+      `No ${channel === "email" ? "email address" : "LinkedIn profile URL"} for ${fullName(c)} yet. Add it in Contacts.`,
+    );
+    return;
+  }
+  if (channel === "linkedin") await navigator.clipboard.writeText(c.draft);
+  window.open(saved.send_url, "_blank", "noopener,noreferrer");
+  replaceItem(saved);
+  say(
+    "#progress",
+    channel === "linkedin"
+      ? `Copied. On ${c.first_name || "their"}'s profile, click Message, paste and send. Then press Mark sent.`
+      : "Opened in Gmail. Send it there, then press Mark sent.",
+  );
+}
+
+async function markSent(c: Row): Promise<void> {
+  await api(`/api/contacts/${String(c.id)}/sent`, {});
+  say("#progress", `Marked ${fullName(c)} as sent.`);
+  removeItem(c);
+  void loadContacts();
+}
+
+async function skip(c: Row): Promise<void> {
+  await api(`/api/contacts/${String(c.id)}/message`, { status: "skipped" });
+  say("#progress", `Skipped ${fullName(c)} for this campaign. Find them in Contacts with the "skipped" status.`);
+  removeItem(c);
+}
+
+function editContact(id: number): void {
+  goTo("contacts");
+  void openContact(id, true);
+}
+
+function setupQueue(): void {
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-layout]")) {
+    b.addEventListener("click", () => {
+      state.layout = b.dataset["layout"] === "cards" ? "cards" : "list";
+      renderQueue();
+    });
+  }
+  $("#draft-all").addEventListener("click", () => void draftAll());
+  $("#run-cancel").addEventListener("click", () => queue.run?.abort());
+}
+
+// --- campaigns & events view ---------------------------------------------------
+
+function setCampaign(name: string): void {
+  const camp = select("#campaign");
+  camp.value = name;
+  camp.dispatchEvent(new Event("change"));
+}
+
+function renderTiles(): void {
+  const campaigns = state.campaigns.map((c) =>
+    el(
+      "li",
+      {},
+      el("h2", { textContent: c.name }),
+      el("p", { className: "muted", textContent: audienceText(c) }),
+      el("p", { className: "brief", textContent: c.brief || "No brief yet." }),
+      el(
+        "div",
+        { className: "actions" },
+        button(
+          "Open queue",
+          () => {
+            setCampaign(c.name);
+            goTo("queue");
+          },
+          "strong",
+        ),
+        button("Edit", () => {
+          openCampaign(c);
+        }),
+      ),
+    ),
+  );
+  $("#campaign-cards").replaceChildren(
+    ...(campaigns.length
+      ? campaigns
+      : [el("li", { textContent: "No campaigns yet. Start one for an event, or for everyone you've met this year." })]),
+  );
+  const events = state.events.map((e) =>
+    el(
+      "li",
+      {},
+      el("h3", { textContent: e.name }),
+      el("p", { className: "muted", textContent: `${String(e.count)} people` }),
+      el(
+        "div",
+        { className: "actions" },
+        button("Show people", () => {
+          select("#f-event").value = e.name;
+          state.page = 1;
+          void loadContacts();
+          goTo("contacts");
+        }),
+        button("Start campaign", () => {
+          openCampaign({ event: e.name });
+        }),
+      ),
+    ),
+  );
+  $("#event-cards").replaceChildren(
+    ...(events.length ? events : [el("li", { textContent: "No events yet. Tag people when you import them." })]),
+  );
+}
+
+// --- contacts table --------------------------------------------------------------
 
 function rowCheckbox(c: Row): HTMLTableCellElement {
   const check = el("input", { type: "checkbox", checked: state.selected.has(c.id) });
@@ -429,24 +914,23 @@ async function saveContact(form: HTMLFormElement, c: Draftable): Promise<void> {
   say("#detail-status", saved.created === false ? "Already in your contacts: merged into the existing one." : "Saved.");
 }
 
-const sendLabel = (channel: string): string => (channel === "email" ? "Open in Gmail" : "Copy & open LinkedIn");
+const sendLabel = (channel: string): string => (channel === "email" ? "Open in Gmail" : "Copy and open LinkedIn");
 
 function wireMessage(view: ParentNode, c: Row): void {
   const channel = select("#d-channel", view);
-  channel.value = c.channel || currentCampaign()?.channel || (c.linkedin_url || !c.email ? "linkedin" : "email");
+  channel.value = channelFor(c);
   textarea("#draft", view).value = c.draft;
-  say("#msg-title", "");
   $("#msg-title", view).textContent = campaign() ? `Message for ${campaign()}` : "One-off message";
   $("#send-btn", view).textContent = sendLabel(channel.value);
   channel.addEventListener("change", () => {
     $("#send-btn").textContent = sendLabel(channel.value);
   });
-  $<HTMLButtonElement>("#draft-btn", view).addEventListener("click", (e) => void draftOne(c, e.currentTarget));
-  $("#send-btn", view).addEventListener("click", () => void sendOne(c));
-  $("#sent-btn", view).addEventListener("click", () => void markSent(c));
+  $<HTMLButtonElement>("#draft-btn", view).addEventListener("click", (e) => void draftInDetail(c, e.currentTarget));
+  $("#send-btn", view).addEventListener("click", () => void sendFromDetail(c));
+  $("#sent-btn", view).addEventListener("click", () => void markSentFromDetail(c));
 }
 
-async function draftOne(c: Row, button: EventTarget | null): Promise<void> {
+async function draftInDetail(c: Row, button: EventTarget | null): Promise<void> {
   const btn = button instanceof HTMLButtonElement ? button : null;
   if (btn) btn.disabled = true;
   say("#detail-status", "Drafting with your AI tool, this takes about half a minute…");
@@ -456,13 +940,14 @@ async function draftOne(c: Row, button: EventTarget | null): Promise<void> {
     textarea("#draft").focus();
     say("#detail-status", "Draft ready. Read it through before sending.");
     void loadContacts();
+    void loadQueue();
   } catch (err) {
     if (btn) btn.disabled = false;
     throw err;
   }
 }
 
-async function sendOne(c: Row): Promise<void> {
+async function sendFromDetail(c: Row): Promise<void> {
   const channel = select("#d-channel").value;
   const draft = textarea("#draft").value;
   if (!draft.trim()) {
@@ -487,10 +972,11 @@ async function sendOne(c: Row): Promise<void> {
   );
 }
 
-async function markSent(c: Row): Promise<void> {
+async function markSentFromDetail(c: Row): Promise<void> {
   renderContact(await api<Row>(`/api/contacts/${String(c.id)}/sent`, {}));
   say("#detail-status", "Marked sent.");
   void loadContacts();
+  void loadQueue();
 }
 
 function renderContact(c: Draftable, focus = false): void {
@@ -541,7 +1027,7 @@ async function runImport(dialog: HTMLDialogElement): Promise<void> {
     );
     await reload();
   } catch (err) {
-    say("#import-dialog .form-error", err instanceof Error ? err.message : String(err));
+    say("#import-dialog .form-error", errorText(err));
   }
 }
 
@@ -570,8 +1056,9 @@ function setupCampaigns(): void {
   });
   select("#campaign").addEventListener("change", () => {
     state.page = 1;
+    queue.pick = null;
     say("#progress", "");
-    renderCampaign();
+    void loadQueue();
     void loadContacts();
     if (state.current) void openContact(state.current.id);
   });
@@ -583,43 +1070,50 @@ async function saveCampaign(form: EventTarget | null): Promise<void> {
     const saved = await api<Campaign>("/api/campaigns", formValues(form));
     $<HTMLDialogElement>("#campaign-dialog").close();
     await loadMeta();
-    select("#campaign").value = saved.name;
-    select("#campaign").dispatchEvent(new Event("change"));
+    setCampaign(saved.name);
   } catch (err) {
-    say("#campaign-dialog .form-error", err instanceof Error ? err.message : String(err));
+    say("#campaign-dialog .form-error", errorText(err));
   }
 }
 
 // --- settings ----------------------------------------------------------------
 
 function setupSettings(): void {
-  const dialog = $<HTMLDialogElement>("#settings-dialog");
   const form = $<HTMLFormElement>("#settings-form");
   const preset = select("#s-preset");
-  const agent = input("#s-agent");
-  $("#open-settings").addEventListener("click", () => void openSettings(dialog, form));
   preset.addEventListener("change", () => {
-    if (preset.value) agent.value = preset.value;
+    if (preset.value) input("#s-agent").value = preset.value;
   });
   $("#s-test").addEventListener("click", () => void testAgent());
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    void saveSettings(dialog, form);
+    void saveSettings(form);
+  });
+  const home = select("#s-home");
+  const layout = select("#s-layout");
+  home.value = isView(prefs.get("home")) ? prefs.get("home") : "queue";
+  layout.value = state.layout;
+  home.addEventListener("change", () => {
+    prefs.set("home", home.value);
+  });
+  layout.addEventListener("change", () => {
+    prefs.set("queue-layout", layout.value);
+    state.layout = layout.value === "cards" ? "cards" : "list";
+    renderQueue();
   });
 }
 
-async function openSettings(dialog: HTMLDialogElement, form: HTMLFormElement): Promise<void> {
+async function loadSettings(): Promise<void> {
   const s = await api<Settings>("/api/settings");
-  fillForm(form, s);
+  fillForm($<HTMLFormElement>("#settings-form"), s);
   const preset = select("#s-preset");
   preset.replaceChildren(
     new Option(`Auto-detect (${s.detected || "none found"})`, ""),
     ...s.presets.map((p) => new Option(`${p.label}: ${p.command}`, p.command)),
   );
   preset.value = s.presets.some((p) => p.command === s.agent) ? s.agent : "";
-  say("#settings-dialog .form-error", "");
+  say("#settings .form-error", "");
   say("#s-test-result", "");
-  dialog.showModal();
 }
 
 async function testAgent(): Promise<void> {
@@ -628,76 +1122,39 @@ async function testAgent(): Promise<void> {
     const r = await api<{ reply: string }>("/api/settings/test", { agent: input("#s-agent").value });
     say("#s-test-result", `Works. It replied: ${r.reply}`);
   } catch (err) {
-    say("#s-test-result", err instanceof Error ? err.message : String(err));
+    say("#s-test-result", errorText(err));
   }
 }
 
-async function saveSettings(dialog: HTMLDialogElement, form: HTMLFormElement): Promise<void> {
+async function saveSettings(form: HTMLFormElement): Promise<void> {
   try {
     await api("/api/settings", formValues(form));
-    dialog.close();
-    say("#progress", "Settings saved.");
+    say("#settings .form-error", "");
+    say("#progress", "Drafting settings saved.");
   } catch (err) {
-    say("#settings-dialog .form-error", err instanceof Error ? err.message : String(err));
+    say("#settings .form-error", errorText(err));
   }
-}
-
-// --- draft a whole campaign ----------------------------------------------------
-
-async function draftAll(button: HTMLButtonElement): Promise<void> {
-  const camp = campaign();
-  const { items } = await api<Page>(`/api/contacts?${query({ campaign: camp, status: "new", size: 0 })}`);
-  if (!items.length) {
-    say("#progress", "Everyone in this campaign already has a draft.");
-    return;
-  }
-  if (!confirm(`Draft ${String(items.length)} messages with your AI tool? About half a minute each, 4 at a time.`))
-    return;
-  button.disabled = true;
-  const queue = items.map((c) => c.id);
-  let done = 0;
-  let failed = 0;
-  const worker = async (): Promise<void> => {
-    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
-      try {
-        await api(`/api/contacts/${String(id)}/draft`, { campaign: camp });
-      } catch {
-        failed++;
-      }
-      done++;
-      say(
-        "#progress",
-        `Drafting: ${String(done)} of ${String(items.length)} done${failed ? `, ${String(failed)} failed` : ""}…`,
-      );
-    }
-  };
-  await Promise.all(Array.from({ length: 4 }, worker)); // same as the CLI's 4 workers
-  button.disabled = false;
-  const failures = failed ? `, ${String(failed)} failed (try those one by one)` : "";
-  say("#progress", `Finished: ${String(done - failed)} drafted${failures}. Filter by status "drafted" to review them.`);
-  await loadContacts();
 }
 
 // --- start -------------------------------------------------------------------
 
 function start(): void {
   setupTheme();
+  setupViews();
+  setupQueue();
   setupTable();
   setupImport();
   setupCampaigns();
   setupSettings();
-  for (const button of document.querySelectorAll("[data-close]")) {
-    button.addEventListener("click", () => button.closest("dialog")?.close());
+  for (const b of document.querySelectorAll("[data-close]")) {
+    b.addEventListener("click", () => b.closest("dialog")?.close());
   }
   $("#new-contact").addEventListener("click", () => {
     renderContact({ events: [], status: "new" }, true);
   });
-  $<HTMLButtonElement>("#draft-all").addEventListener("click", (e) => {
-    if (e.currentTarget instanceof HTMLButtonElement) void draftAll(e.currentTarget);
-  });
   // anything that fails without its own handler still tells you why
   addEventListener("unhandledrejection", (e: PromiseRejectionEvent) => {
-    say("#progress", e.reason instanceof Error ? e.reason.message : String(e.reason));
+    say("#progress", errorText(e.reason));
   });
   void reload();
 }

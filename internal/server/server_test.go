@@ -18,8 +18,9 @@ import (
 const origin = "http://localhost:8765"
 
 var files = fstest.MapFS{
-	"static/index.html": {Data: []byte(`<head><script>theme()</script></head>`)},
-	"static/app.css":    {Data: []byte(`body{}`)},
+	"static/index.html":      {Data: []byte(`<head><script>theme()</script></head>`)},
+	"static/app.css":         {Data: []byte(`body{}`)},
+	"static/bricolage.woff2": {Data: []byte("wOF2")},
 	// dist/app.js deliberately missing: the "run make web" message is tested
 }
 
@@ -116,6 +117,10 @@ func TestStaticFiles(t *testing.T) {
 	if w := get(t, h, "/app.css"); w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/css") {
 		t.Errorf("css: %d %s", w.Code, w.Header().Get("Content-Type"))
 	}
+	if w := get(t, h, "/bricolage.woff2"); w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "font/woff2") ||
+		!strings.Contains(w.Header().Get("Content-Security-Policy"), "font-src 'self'") {
+		t.Errorf("font: %d %s", w.Code, w.Header().Get("Content-Type"))
+	}
 	if w := get(t, h, "/app.js"); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "make web") {
 		t.Errorf("missing app.js should explain how to build it: %d %s", w.Code, w.Body.String())
 	}
@@ -196,6 +201,9 @@ func TestCampaignMessageFlow(t *testing.T) {
 	saved := decode[row](t, call(t, h, http.MethodPost, path+"/message", `{"campaign": "Xmas", "draft": "Hi Ada", "channel": "linkedin", "status": "drafted"}`))
 	if saved.Draft != "Hi Ada" || saved.SendURL != "https://www.linkedin.com/in/ada" {
 		t.Errorf("message: %+v", saved)
+	}
+	if skipped := decode[row](t, call(t, h, http.MethodPost, path+"/message", `{"campaign": "Skip", "status": "skipped"}`)); skipped.Status != "skipped" {
+		t.Errorf("skip: %+v", skipped)
 	}
 	if w := call(t, h, http.MethodPost, path+"/message", `{"status": "lost"}`); w.Code != http.StatusBadRequest {
 		t.Errorf("bad status: %d", w.Code)
