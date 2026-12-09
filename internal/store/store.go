@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver, so release builds need no cgo
 )
@@ -38,7 +39,11 @@ var ContactFields = []string{
 type Fields map[string]string
 
 // Store is a handle on the database. It is safe for concurrent use.
-type Store struct{ db *sql.DB }
+type Store struct {
+	db    *sql.DB
+	mu    sync.Mutex
+	watch *sql.Conn // kept for Version: data_version only compares within one connection
+}
 
 const schema = `
 CREATE TABLE IF NOT EXISTS contacts (
@@ -87,8 +92,32 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
+// Version changes whenever another connection commits, in this process or another one (such as
+// `reprise mcp` saving a draft for Claude), so an open window knows when to reload.
+func (s *Store) Version(ctx context.Context) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.watch == nil {
+		c, err := s.db.Conn(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("version: %w", err)
+		}
+		s.watch = c
+	}
+	var v int64
+	if err := s.watch.QueryRowContext(ctx, "PRAGMA data_version").Scan(&v); err != nil {
+		return 0, fmt.Errorf("version: %w", err)
+	}
+	return v, nil
+}
+
 // Close closes the database.
 func (s *Store) Close() error {
+	s.mu.Lock()
+	if s.watch != nil {
+		_ = s.watch.Close() // returns it to the pool, which closes next
+	}
+	s.mu.Unlock()
 	if err := s.db.Close(); err != nil {
 		return fmt.Errorf("close database: %w", err)
 	}

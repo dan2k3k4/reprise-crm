@@ -51,28 +51,45 @@ func (s *Settings) AgentCommand() string {
 	return Detect()
 }
 
-// Draft writes a draft for one contact with the user's AI tool and saves it as "drafted".
-func Draft(ctx context.Context, st *store.Store, id int64, campaign, channel string) (store.Row, error) {
+// Request is everything needed to write one draft: who it is for, how it is sent, and the prompt.
+type Request struct {
+	Row     store.Row `json:"contact"`
+	Channel string    `json:"channel"`
+	Prompt  string    `json:"prompt"`
+	agent   string
+}
+
+// Prepare builds the prompt for one contact in a campaign. channel "" picks one for the contact.
+func Prepare(ctx context.Context, st *store.Store, id int64, campaign, channel string) (Request, error) {
 	row, err := st.Get(ctx, id, campaign)
 	if err != nil {
-		return row, err
+		return Request{}, err
 	}
 	camp, err := st.Campaign(ctx, campaign)
 	if err != nil {
-		return row, err
+		return Request{}, err
 	}
 	settings, err := LoadSettings(ctx, st)
 	if err != nil {
-		return row, err
+		return Request{}, err
 	}
 	if channel == "" {
 		channel = Channel(&row, camp.Channel)
 	}
 	voice := Voice{Samples: settings.Samples, Instructions: settings.Instructions}
-	text, err := Run(ctx, settings.AgentCommand(), Prompt(&row, channel, voice, camp.Brief))
+	return Request{Row: row, Channel: channel, Prompt: Prompt(&row, channel, voice, camp.Brief), agent: settings.AgentCommand()}, nil
+}
+
+// Draft writes a draft for one contact with the user's AI tool and saves it as "drafted".
+func Draft(ctx context.Context, st *store.Store, id int64, campaign, channel string) (store.Row, error) {
+	req, err := Prepare(ctx, st, id, campaign, channel)
 	if err != nil {
-		return row, fmt.Errorf("draft for %s: %w", row.Name(), err)
+		return store.Row{}, err
+	}
+	text, err := Run(ctx, req.agent, req.Prompt)
+	if err != nil {
+		return req.Row, fmt.Errorf("draft for %s: %w", req.Row.Name(), err)
 	}
 	status := "drafted"
-	return st.SaveMessage(ctx, id, campaign, store.Message{Channel: &channel, Draft: &text, Status: &status})
+	return st.SaveMessage(ctx, id, campaign, store.Message{Channel: &req.Channel, Draft: &text, Status: &status})
 }

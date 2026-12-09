@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 
+	"github.com/dan2k3k4/reprise-crm/internal/desktop"
 	"github.com/dan2k3k4/reprise-crm/internal/store"
 )
 
@@ -20,9 +21,10 @@ var version = "dev"
 
 const usage = `reprise: keep in touch with the people you meet.
 
-Usage: reprise <command> [arguments]
+Usage: reprise [command] [arguments]
 
-  serve                      open the web app (http://localhost:8765)
+  app                        open reprise in its own window (the default with no command)
+  serve                      open the web app in your browser (http://localhost:8765)
   import FILE [--event E]    import a CSV (badge scans, LinkedIn Connections.csv, ...)
   add [--first-name ...]     add a contact by hand (--event is repeatable)
   edit ID [--notes ...]      change a contact's fields
@@ -34,12 +36,14 @@ Usage: reprise <command> [arguments]
   draft [ID...] [--campaign C]   draft with your AI tool (default: everyone new in the campaign)
   send ID [--campaign C]     copy the draft and open LinkedIn or Gmail; you press send
   config [KEY [VALUE]]       show or set agent, samples, instructions (VALUE @file reads a file)
+  mcp [--full]               serve Claude over MCP (stdio); --full also lets it import, tag and edit
   version                    print the version
 
 Data lives in %s (set REPRISE_HOME to move it).
 `
 
 func main() {
+	desktop.Version = version
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	err := run(ctx, os.Args[1:], os.Stdin, os.Stdout)
 	stop()
@@ -69,7 +73,7 @@ type command func(ctx context.Context, a *app, args []string) error
 var commands = map[string]command{
 	"serve": cmdServe, "import": cmdImport, "add": cmdAdd, "edit": cmdEdit, "tag": cmdTag,
 	"events": cmdEvents, "list": cmdList, "show": cmdShow, "campaign": cmdCampaign, "draft": cmdDraft,
-	"send": cmdSend, "config": cmdConfig,
+	"send": cmdSend, "config": cmdConfig, "mcp": cmdMCP, "app": cmdWindow,
 }
 
 // app is what every command gets: the store and the terminal.
@@ -84,7 +88,10 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	if err != nil {
 		return err
 	}
-	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+	if len(args) == 0 {
+		args = []string{"app"} // double-clicked, or run with no command: open the window
+	}
+	if args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
 		_, err := fmt.Fprintf(out, usage, dir)
 		return err
 	}

@@ -1,5 +1,7 @@
 # Tool versions live here only; CI runs these same targets.
 GOLANGCI    := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+# the oldest macOS the desktop window supports; also silences linker warnings about newer SDK objects
+export MACOSX_DEPLOYMENT_TARGET := 12.0
 GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
 COVERAGE_MIN := 80
 

@@ -629,9 +629,7 @@ async function send(c: Row): Promise<void> {
     );
     return;
   }
-  if (channel === "linkedin") await navigator.clipboard.writeText(c.draft);
-  window.open(saved.send_url, "_blank", "noopener,noreferrer");
-  replaceItem(saved);
+  replaceItem(await handOver(saved));
   say(
     "#progress",
     channel === "linkedin"
@@ -639,6 +637,9 @@ async function send(c: Row): Promise<void> {
       : "Opened in Gmail. Send it there, then press Mark sent.",
   );
 }
+
+/** The app copies the LinkedIn draft and opens LinkedIn or Gmail: the same in a tab and in the desktop window. */
+const handOver = (c: Row): Promise<Row> => api<Row>(`/api/contacts/${String(c.id)}/send`, { campaign: c.campaign });
 
 async function markSent(c: Row): Promise<void> {
   await api(`/api/contacts/${String(c.id)}/sent`, {});
@@ -961,9 +962,7 @@ async function sendFromDetail(c: Row): Promise<void> {
     say("#detail-status", "No email address or LinkedIn profile URL for this person.");
     return;
   }
-  if (channel === "linkedin") await navigator.clipboard.writeText(draft);
-  window.open(saved.send_url, "_blank", "noopener,noreferrer");
-  state.current = saved;
+  state.current = await handOver(saved);
   say(
     "#detail-status",
     channel === "linkedin"
@@ -1085,6 +1084,8 @@ function setupSettings(): void {
     if (preset.value) input("#s-agent").value = preset.value;
   });
   $("#s-test").addEventListener("click", () => void testAgent());
+  $("#connect-desktop").addEventListener("click", () => void connect("claude-desktop"));
+  $("#connect-code").addEventListener("click", () => void connect("claude-code"));
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     void saveSettings(form);
@@ -1126,6 +1127,21 @@ async function testAgent(): Promise<void> {
   }
 }
 
+async function connect(app: "claude-desktop" | "claude-code"): Promise<void> {
+  say("#connect-result", "Connecting…");
+  try {
+    await api(`/api/connect/${app}`, {});
+    say(
+      "#connect-result",
+      app === "claude-desktop"
+        ? "Claude Desktop should now ask you to install reprise: press Install. Nothing happened? Install Claude Desktop from claude.ai/download first."
+        : "Done. In Claude Code, ask for example: draft follow-ups for my new contacts in reprise.",
+    );
+  } catch (err) {
+    say("#connect-result", errorText(err));
+  }
+}
+
 async function saveSettings(form: HTMLFormElement): Promise<void> {
   try {
     await api("/api/settings", formValues(form));
@@ -1134,6 +1150,26 @@ async function saveSettings(form: HTMLFormElement): Promise<void> {
   } catch (err) {
     say("#settings .form-error", errorText(err));
   }
+}
+
+// --- live updates: drafts saved by Claude or the CLI show up on their own ------
+
+let seenVersion = -1;
+async function checkForChanges(): Promise<void> {
+  if (document.hidden || queue.run) return;
+  const { version } = await api<{ version: number }>("/api/version");
+  const first = seenVersion < 0;
+  if (version === seenVersion) return;
+  seenVersion = version;
+  if (first) return;
+  const before = JSON.stringify(queue.items);
+  await loadMeta();
+  if (campaign()) {
+    const { items } = await api<Page>(`/api/contacts?${query({ campaign: campaign(), size: 0 })}`);
+    queue.items = items.filter((c) => c.status === "new" || c.status === "drafted");
+  }
+  if (JSON.stringify(queue.items) !== before) refreshQueue(-1); // never under someone typing
+  void loadContacts();
 }
 
 // --- start -------------------------------------------------------------------
@@ -1157,6 +1193,11 @@ function start(): void {
     say("#progress", errorText(e.reason));
   });
   void reload();
+  const check = (): void => {
+    checkForChanges().catch(() => undefined); // offline for a moment: try again next time
+  };
+  setInterval(check, 3000);
+  document.addEventListener("visibilitychange", check);
 }
 
 start();

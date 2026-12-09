@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/dan2k3k4/reprise-crm/internal/compose"
+	"github.com/dan2k3k4/reprise-crm/internal/desktop"
 	"github.com/dan2k3k4/reprise-crm/internal/importer"
+	"github.com/dan2k3k4/reprise-crm/internal/mcpserver"
 	"github.com/dan2k3k4/reprise-crm/internal/server"
 	"github.com/dan2k3k4/reprise-crm/internal/store"
 	"github.com/dan2k3k4/reprise-crm/web"
@@ -107,7 +109,9 @@ func cmdServe(ctx context.Context, a *app, args []string) error {
 	url := fmt.Sprintf("http://localhost:%d", *port)
 	fmt.Fprintf(a.out, "reprise is running on %s (Ctrl+C to stop)\n", url)
 	if !*noOpen {
-		openURL(ctx, url)
+		if err := desktop.OpenURL(ctx, url); err != nil {
+			fmt.Fprintln(a.out, "open this link:", url)
+		}
 	}
 	go func() {
 		<-ctx.Done()
@@ -203,6 +207,15 @@ func cmdTag(ctx context.Context, a *app, args []string) error {
 	}
 	_, err = fmt.Fprintf(a.out, "%s %d contact(s): %s\n", verb, len(list), *event)
 	return err
+}
+
+func cmdMCP(ctx context.Context, a *app, args []string) error {
+	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	full := fs.Bool("full", false, "also allow importing, tagging, and changing contacts and campaigns")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	return mcpserver.Run(ctx, a.st, version, *full)
 }
 
 func cmdEvents(ctx context.Context, a *app, _ []string) error {
@@ -429,17 +442,12 @@ func cmdSend(ctx context.Context, a *app, args []string) error {
 	if r.Draft == "" {
 		return fmt.Errorf("no draft yet: run `reprise draft %d`", id)
 	}
-	target := compose.SendURL(&r)
-	if target == "" {
-		return errors.New("no email address or LinkedIn profile URL for this contact")
+	if err := desktop.Send(ctx, &r); err != nil {
+		return err
 	}
-	if r.Channel != "email" {
-		if err := copyText(ctx, r.Draft); err != nil {
-			return err
-		}
+	if r.Channel != compose.ChannelEmail {
 		fmt.Fprintln(a.out, "draft copied: on their profile, click Message and paste")
 	}
-	openURL(ctx, target)
 	fmt.Fprint(a.out, "sent? [y/N] ")
 	answer, _ := bufio.NewReader(a.in).ReadString('\n') // EOF counts as "no"
 	if strings.EqualFold(strings.TrimSpace(answer), "y") {

@@ -29,6 +29,9 @@ type Server struct {
 	files fs.FS
 	csp   string
 	now   func() time.Time
+	// window: requests come straight from the desktop app's own webview, not over TCP, so the
+	// checks against other sites (Host and Origin) don't apply. Everything else does.
+	window bool
 }
 
 // New returns the web app's handler. files must contain static/ and dist/ (see package web).
@@ -38,6 +41,16 @@ func New(st *store.Store, files fs.FS) (http.Handler, error) {
 		return nil, fmt.Errorf("read index.html: %w", err)
 	}
 	s := &Server{st: st, files: files, csp: contentSecurityPolicy(index), now: time.Now}
+	return s.guard(s.routes()), nil
+}
+
+// NewForWindow is New for the desktop window, which serves the app in-process with no port open.
+func NewForWindow(st *store.Store, files fs.FS) (http.Handler, error) {
+	index, err := fs.ReadFile(files, "static/index.html")
+	if err != nil {
+		return nil, fmt.Errorf("read index.html: %w", err)
+	}
+	s := &Server{st: st, files: files, csp: contentSecurityPolicy(index), now: time.Now, window: true}
 	return s.guard(s.routes()), nil
 }
 
@@ -55,6 +68,9 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/contacts/{id}/message", s.api(s.saveMessage))
 	mux.HandleFunc("POST /api/contacts/{id}/draft", s.api(s.draft))
 	mux.HandleFunc("POST /api/contacts/{id}/sent", s.api(s.markSent))
+	mux.HandleFunc("POST /api/contacts/{id}/send", s.api(s.send))
+	mux.HandleFunc("GET /api/version", s.api(s.version))
+	mux.HandleFunc("POST /api/connect/{app}", s.api(s.connect))
 	mux.HandleFunc("POST /api/tag", s.api(s.tag))
 	mux.HandleFunc("POST /api/import", s.api(s.importCSV))
 	mux.HandleFunc("GET /api/events", s.api(s.events))
@@ -94,16 +110,12 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
 
-		host, _, err := net.SplitHostPort(r.Host)
-		if err != nil {
-			host = r.Host
-		}
-		if host != "localhost" && host != "127.0.0.1" {
+		if !s.window && !localHost(r.Host) {
 			writeJSON(w, http.StatusForbidden, errorBody{"forbidden"})
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			if origin := r.Header.Get("Origin"); origin != "http://"+r.Host {
+			if origin := r.Header.Get("Origin"); !s.window && origin != "http://"+r.Host {
 				writeJSON(w, http.StatusForbidden, errorBody{"forbidden"})
 				return
 			}
@@ -174,4 +186,13 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		slog.Debug("write response", "err", err) // client went away
 	}
+}
+
+// localHost reports whether a Host header names this machine; anything else is DNS rebinding.
+func localHost(hostport string) bool {
+	host, _, err := net.SplitHostPort(hostport)
+	if err != nil {
+		host = hostport
+	}
+	return host == "localhost" || host == "127.0.0.1"
 }

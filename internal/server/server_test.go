@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -265,5 +266,54 @@ func needsUnixTools(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses Unix tools as a fake AI command")
+	}
+}
+
+func TestSendAndVersion(t *testing.T) {
+	h, st := setup(t)
+	var handed []string
+	defer server.StubSend(func(_ context.Context, r *store.Row) error {
+		handed = append(handed, r.Draft)
+		return nil
+	})()
+	id, _, err := st.Add(t.Context(), store.Fields{"first_name": "Ada", "linkedin_url": "https://www.linkedin.com/in/ada"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/contacts/" + itoa(id)
+	v1 := decode[struct{ Version int64 }](t, get(t, h, "/api/version")).Version
+	call(t, h, http.MethodPost, path+"/message", `{"draft": "Hi Ada"}`)
+	if w := call(t, h, http.MethodPost, path+"/send", `{}`); w.Code != http.StatusOK || len(handed) != 1 || handed[0] != "Hi Ada" {
+		t.Errorf("send: %d %v", w.Code, handed)
+	}
+	if w := call(t, h, http.MethodPost, "/api/contacts/999/send", `{}`); w.Code != http.StatusNotFound {
+		t.Errorf("send to missing contact: %d", w.Code)
+	}
+	if v2 := decode[struct{ Version int64 }](t, get(t, h, "/api/version")).Version; v2 == v1 {
+		t.Error("saving a draft should change the version")
+	}
+}
+
+func TestConnect(t *testing.T) {
+	h, _ := setup(t)
+	var asked []string
+	defer server.StubConnect(func(app string) error {
+		asked = append(asked, app)
+		if app == "claude-code" {
+			return store.Invalid("Claude Code isn't installed")
+		}
+		return nil
+	})()
+	if w := call(t, h, http.MethodPost, "/api/connect/claude-desktop", `{}`); w.Code != http.StatusOK {
+		t.Errorf("desktop: %d", w.Code)
+	}
+	if w := call(t, h, http.MethodPost, "/api/connect/claude-code", `{}`); w.Code != http.StatusBadRequest {
+		t.Errorf("code: %d", w.Code)
+	}
+	if w := call(t, h, http.MethodPost, "/api/connect/other", `{}`); w.Code != http.StatusNotFound {
+		t.Errorf("unknown app: %d", w.Code)
+	}
+	if len(asked) != 2 {
+		t.Errorf("asked %v", asked)
 	}
 }

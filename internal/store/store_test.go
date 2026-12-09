@@ -249,3 +249,28 @@ func TestCleanLinkedIn(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionSeesOtherProcesses(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shared.db")
+	app, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = app.Close() }()
+	before, err := app.Version(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same, _ := app.Version(t.Context()); same != before {
+		t.Errorf("no change, but version moved %d -> %d", before, same)
+	}
+	other, err := store.Open(t.Context(), path) // stands in for `reprise mcp` in another process
+	if err != nil {
+		t.Fatal(err)
+	}
+	add(t, other, store.Fields{"first_name": "Ada"})
+	_ = other.Close()
+	if after, _ := app.Version(t.Context()); after == before {
+		t.Error("a write from another connection should change the version")
+	}
+}

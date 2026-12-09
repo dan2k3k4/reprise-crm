@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dan2k3k4/reprise-crm/internal/compose"
+	"github.com/dan2k3k4/reprise-crm/internal/desktop"
 	"github.com/dan2k3k4/reprise-crm/internal/importer"
 	"github.com/dan2k3k4/reprise-crm/internal/store"
 )
@@ -227,6 +229,57 @@ func (s *Server) markSent(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return withURL(row), nil
+}
+
+// handOver copies or opens the message for the person to send; tests replace it.
+var handOver = desktop.Send
+
+// send hands a saved draft over: the server builds the link from the contact, so the page never
+// chooses what gets opened, and it works the same in a browser tab and the desktop window.
+func (s *Server) send(r *http.Request) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	var in draftInput
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	row, err := s.st.Get(r.Context(), id, in.Campaign)
+	if err != nil {
+		return nil, err
+	}
+	if err := handOver(r.Context(), &row); err != nil {
+		return nil, err
+	}
+	return withURL(row), nil
+}
+
+// connectors add reprise to Claude; tests replace them.
+var connectors = map[string]func(context.Context) error{
+	"claude-desktop": desktop.ConnectClaudeDesktop,
+	"claude-code":    desktop.ConnectClaudeCode,
+}
+
+func (*Server) connect(r *http.Request) (any, error) {
+	connect, ok := connectors[r.PathValue("app")]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	if err := connect(r.Context()); err != nil {
+		return nil, err
+	}
+	return okBody{true}, nil
+}
+
+type versionBody struct {
+	Version int64 `json:"version"`
+}
+
+// version lets an open window notice changes made elsewhere, such as Claude saving drafts.
+func (s *Server) version(r *http.Request) (any, error) {
+	v, err := s.st.Version(r.Context())
+	return versionBody{v}, err
 }
 
 type tagInput struct {
