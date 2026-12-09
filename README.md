@@ -4,9 +4,11 @@ Keep the conversation going with the people you meet. Import the people you met 
 LinkedIn. Your own AI tool drafts each follow-up in your voice, and you send it yourself. Nothing is
 ever sent automatically.
 
-- **Local and private.** It's one binary, and your data stays on your computer in a SQLite file.
-- **Your AI tool.** It works with Claude Code, Codex, Gemini CLI, Antigravity (`agy`), OpenCode, or
-  any command that reads a prompt and prints a reply.
+- **Local and private.** One app, and your data stays on your computer in a SQLite file.
+- **Works with Claude.** Connect Claude Desktop or Claude Code from Settings, then ask Claude to draft
+  your follow-ups: the drafts appear in your queue as it writes them.
+- **Or your own AI tool.** "Draft all" runs Claude Code, Codex, Gemini CLI, Antigravity (`agy`),
+  OpenCode, or any command that reads a prompt and prints a reply.
 - **Campaigns.** Write to a group with one shared brief, such as "great meeting you in Paris" or "happy
   holidays". Each person still gets a message written for them.
 - **Within LinkedIn's terms.** Reprise copies the draft and opens their profile. You paste the message
@@ -14,23 +16,34 @@ ever sent automatically.
 
 ## Install
 
-On macOS or Linux with Homebrew:
+On a Mac with Homebrew, this installs Reprise.app and the `reprise` command:
 
 ```sh
 brew install --cask dan2k3k4/tap/reprise-crm
 ```
 
-Or download the binary for your system from the [Releases](https://github.com/dan2k3k4/reprise-crm/releases) page, or build it yourself (Go and Node.js):
+Or download it from the [Releases](https://github.com/dan2k3k4/reprise-crm/releases) page: the macOS
+zip holds Reprise.app (macOS 13 or later); Windows and Linux get the program in an archive (on Linux
+it needs GTK 3 and WebKitGTK 4.1, which most desktops already have). Reprise isn't signed by Apple or
+Microsoft yet, so the first time you open it:
+
+- **macOS:** open it, press Done, then go to System Settings, Privacy & Security, and press Open Anyway.
+- **Windows:** press More info, then Run anyway.
+
+Or build it yourself (Go, Node.js, and on Linux the GTK and WebKitGTK dev packages):
 
 ```sh
+make app          # → dist/Reprise.app on macOS
 make build        # → bin/reprise
-./bin/reprise serve
 ```
 
 ## Use
 
+Open the app, or use the same program from a terminal:
+
 ```sh
-reprise serve                                    # the web app on http://localhost:8765
+reprise                                          # open the app
+reprise serve                                    # or use it in your browser on http://localhost:8765
 reprise import badge-scans.csv --event "Drupal AI Summit Paris"
 reprise import Connections.csv                   # LinkedIn export; merges people you already have
 reprise tag 7 12 --event "Drupal AI Summit Paris" # met them there too
@@ -40,6 +53,16 @@ reprise send 12 --campaign "Christmas 2026"      # copy and open LinkedIn, or op
 reprise config agent codex                       # or claude, gemini, agy, opencode, or any command
 reprise config samples @my-sent-messages.md      # your writing voice
 ```
+
+### With Claude
+
+In Settings, press **Connect to Claude Desktop** (Claude asks you to install the reprise extension) or
+**Connect to Claude Code**. Then ask, for example, "draft follow-ups for everyone new in my Paris
+campaign". Claude reads the same brief and writing voice the app uses and saves each draft to your
+queue. It never sends anything, and it won't replace a draft you've edited unless you ask.
+
+Claude Desktop can find people, read and save drafts, and add notes. Claude Code can also import CSVs,
+tag people, and change contacts and campaigns. By hand: `claude mcp add reprise -- reprise mcp --full`.
 
 To get your LinkedIn connections, go to Settings, then Data privacy, then Get a copy of your data, and
 choose Connections. LinkedIn emails you a zip that contains `Connections.csv`.
@@ -62,15 +85,19 @@ make run     # build and serve
 | Tests | `go test -race`. CI fails below 80% coverage and runs the tests on Linux, macOS and Windows |
 | Security | `govulncheck`, `npm audit`, Dependabot for Go, npm and the SHA-pinned GitHub Actions |
 
-Releases: push a `v*` tag. GoReleaser builds macOS, Linux and Windows binaries for amd64 and arm64.
+Releases: push a signed `v*` tag. The release workflow builds the app on macOS (universal), Linux and
+Windows (amd64 and arm64) with `build/package.sh`, publishes the release, and updates the Homebrew cask.
 
 ```
-cmd/reprise        CLI commands and `serve`
+cmd/reprise        CLI commands, `serve`, and the desktop window (Wails)
+internal/mcpserver MCP tools for Claude Desktop and Claude Code
+internal/desktop   opening links, the clipboard, connecting Claude
 internal/store     SQLite: contacts, event tags, campaigns, messages, settings
 internal/importer  CSV import (badge scans, LinkedIn)
 internal/compose   AI tool presets, prompt, send links
 internal/server    JSON API and security checks (localhost only, same-origin, CSP)
 web/               static HTML/CSS and the TypeScript app, embedded in the binary
+build/             app icon, Info.plist and the packaging script
 ```
 
 ## License

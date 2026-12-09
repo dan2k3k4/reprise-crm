@@ -272,6 +272,32 @@ func (*Server) connect(r *http.Request) (any, error) {
 	return okBody{true}, nil
 }
 
+// askClaude hands a drafting request to Claude Desktop; tests replace it.
+var askClaude = desktop.AskClaude
+
+type askInput struct {
+	Campaign string `json:"campaign"`
+}
+
+type askBody struct {
+	Request string `json:"request"`
+}
+
+// ask is "Draft all" without an AI tool reprise can run: Claude Desktop does the drafting.
+func (s *Server) ask(r *http.Request) (any, error) {
+	var in askInput
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	camp, err := s.st.Campaign(r.Context(), in.Campaign)
+	if err != nil {
+		return nil, err
+	}
+	request := fmt.Sprintf("Using the reprise tools, draft a follow-up for everyone still new in my reprise campaign %q: "+
+		"for each person call prepare_draft, write the message exactly as its prompt asks, and save it with save_draft.", camp.Name)
+	return askBody{request}, askClaude(r.Context(), request)
+}
+
 type versionBody struct {
 	Version int64 `json:"version"`
 }

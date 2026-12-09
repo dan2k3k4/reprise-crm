@@ -317,3 +317,19 @@ func TestConnect(t *testing.T) {
 		t.Errorf("asked %v", asked)
 	}
 }
+
+func TestAskClaude(t *testing.T) {
+	h, st := setup(t)
+	var asked string
+	defer server.StubAskClaude(func(request string) error {
+		asked = request
+		return nil
+	})()
+	if _, err := st.SaveCampaign(t.Context(), store.Campaign{Name: "Paris"}); err != nil {
+		t.Fatal(err)
+	}
+	if w := call(t, h, http.MethodPost, "/api/ask-claude", `{"campaign": "Paris"}`); w.Code != http.StatusOK ||
+		!strings.Contains(asked, `campaign "Paris"`) || !strings.Contains(asked, "save_draft") {
+		t.Errorf("ask: %d %q", w.Code, asked)
+	}
+}

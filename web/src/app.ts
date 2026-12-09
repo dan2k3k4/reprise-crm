@@ -588,6 +588,15 @@ async function draftOne(id: number, signal?: AbortSignal): Promise<DraftResult> 
 async function draftAll(): Promise<void> {
   const ids = waiting().map((c) => c.id);
   if (!ids.length) return;
+  const tool = await api<Settings>("/api/settings");
+  if (!tool.agent && !tool.detected) {
+    await api("/api/ask-claude", { campaign: campaign() });
+    say(
+      "#progress",
+      "No AI tool on this computer to run, so Claude Desktop will do it: the request is copied, paste it into a new chat there. Drafts appear here as Claude writes them. (Connect Claude Desktop in Settings first.)",
+    );
+    return;
+  }
   const run = new AbortController();
   queue.run = run;
   const total = ids.length;

@@ -123,3 +123,12 @@ func UseLoginPath(ctx context.Context) {
 	}
 	_ = os.Setenv("PATH", string(out)+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
+
+// AskClaude copies a request for Claude and opens Claude Desktop, for people with no AI tool that
+// reprise can run itself. They paste it, and Claude drafts through the reprise extension.
+func AskClaude(ctx context.Context, request string) error {
+	if err := CopyText(ctx, request); err != nil {
+		return err
+	}
+	return OpenURL(ctx, "claude://")
+}

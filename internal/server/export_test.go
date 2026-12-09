@@ -22,3 +22,10 @@ func StubConnect(f func(app string) error) (restore func()) {
 	}
 	return func() { connectors = old }
 }
+
+// StubAskClaude replaces copying and opening Claude Desktop during a test.
+func StubAskClaude(f func(request string) error) (restore func()) {
+	old := askClaude
+	askClaude = func(_ context.Context, request string) error { return f(request) }
+	return func() { askClaude = old }
+}

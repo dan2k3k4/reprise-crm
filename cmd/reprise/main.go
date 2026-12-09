@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 
 	"github.com/dan2k3k4/reprise-crm/internal/desktop"
 	"github.com/dan2k3k4/reprise-crm/internal/store"
@@ -87,6 +88,9 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	dir, err := dataDir()
 	if err != nil {
 		return err
+	}
+	if len(args) == 1 && strings.HasPrefix(args[0], "-psn_") {
+		args = nil // older macOS adds a process number when the app is opened from Finder
 	}
 	if len(args) == 0 {
 		args = []string{"app"} // double-clicked, or run with no command: open the window

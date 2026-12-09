@@ -1,11 +1,12 @@
 # Tool versions live here only; CI runs these same targets.
 GOLANGCI    := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 # the oldest macOS the desktop window supports; also silences linker warnings about newer SDK objects
-export MACOSX_DEPLOYMENT_TARGET := 12.0
+export MACOSX_DEPLOYMENT_TARGET := 13.0
+export CGO_LDFLAGS := -mmacosx-version-min=13.0
 GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
 COVERAGE_MIN := 80
 
-.PHONY: all web build run test lint fmt vuln check clean
+.PHONY: all web build app run test lint fmt vuln check clean
 
 all: check build
 
@@ -20,6 +21,10 @@ web: web/node_modules
 ## build: a single binary in bin/reprise
 build: web
 	go build -trimpath -ldflags "-s -w" -o bin/reprise ./cmd/reprise
+
+## app: dist/Reprise.app on macOS (an archive on Linux or Windows)
+app: web
+	build/package.sh 0.0.0-dev $$(go env GOARCH)
 
 run: build
 	./bin/reprise serve
