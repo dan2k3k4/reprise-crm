@@ -15,6 +15,14 @@
 
 <header class="topbar">
   <p class="brand">reprise<svg aria-hidden="true" viewBox="0 0 120 12"><path d="M2 8 C 30 3, 60 2, 90 5 S 112 9, 118 4"/></svg></p>
+  <div class="back-forward">
+    <button type="button" id="back" class="icon-button on-dark" title="Back (Alt+←)" aria-keyshortcuts="Alt+ArrowLeft">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span class="visually-hidden">Back</span>
+    </button>
+    <button type="button" id="forward" class="icon-button on-dark" title="Forward (Alt+→)" aria-keyshortcuts="Alt+ArrowRight">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg><span class="visually-hidden">Forward</span>
+    </button>
+  </div>
   <nav class="views" aria-label="Sections">
     <a href="#/queue">Queue <span id="queue-count" class="count"></span></a>
     <a href="#/contacts">Contacts</a>
@@ -78,14 +86,14 @@
           <search class="filters">
             <div class="field grow">
               <label for="q">Find</label>
-              <input type="search" id="q" placeholder="Name, company, title, notes" autocomplete="off">
+              <input type="search" id="q" aria-keyshortcuts="/" placeholder="Name, company, title, notes" autocomplete="off">
             </div>
             <div class="field">
               <label for="f-event">Event</label>
               <select id="f-event"></select>
             </div>
             <div class="field">
-              <label for="f-status">Status</label>
+              <label for="f-status" id="f-status-label">Status</label>
               <select id="f-status">
                 <option value="">Any</option><option>new</option><option>drafted</option><option>sent</option><option>skipped</option>
               </select>
@@ -112,7 +120,7 @@
                 <th scope="col">Name</th>
                 <th scope="col">Company</th>
                 <th scope="col">Events</th>
-                <th scope="col">Status</th>
+                <th scope="col" id="status-col">Status</th>
               </tr>
             </thead>
             <tbody id="rows"></tbody>
@@ -206,6 +214,21 @@
         </div>
       </div>
       <div class="panel">
+        <h2 id="shortcuts" tabindex="-1">Keyboard shortcuts</h2>
+        <p class="muted">Not while you're typing in a field, except where it says so.</p>
+        <dl class="shortcuts">
+          <dt><kbd>1</kbd> to <kbd>4</kbd></dt><dd>Queue, Contacts, Campaigns, Settings</dd>
+          <dt><kbd>Alt</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>Back and forward (also <kbd>⌘</kbd> <kbd>[</kbd> <kbd>]</kbd>)</dd>
+          <dt><kbd>/</kbd></dt><dd>Find a contact</dd>
+          <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move through the queue or the contacts list</dd>
+          <dt><kbd>→</kbd> or <kbd>Enter</kbd></dt><dd>Open the person: their draft or details</dd>
+          <dt><kbd>Esc</kbd></dt><dd>Back to the list (also while typing)</dd>
+          <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Move between the sections in the top bar, and between cards</dd>
+          <dt><kbd>⌘</kbd>/<kbd>Ctrl</kbd> <kbd>Enter</kbd></dt><dd>In a queue draft: copy and open it (also while typing)</dd>
+          <dt><kbd>?</kbd></dt><dd>Show this list</dd>
+        </dl>
+      </div>
+      <div class="panel">
         <h2>Updates</h2>
         <label class="check"><input type="checkbox" id="s-auto-update"> Install updates automatically</label>
         <p id="update-status" class="muted" role="status"></p>
@@ -220,6 +243,16 @@
   <form id="import-form">
     <h1 id="import-title">Import contacts</h1>
     <p class="muted">Badge scans, LinkedIn's Connections.csv, or any CSV with name and email columns. People you already have are merged, not duplicated.</p>
+    <details class="howto">
+      <summary>Get your connections from LinkedIn</summary>
+      <ol>
+        <li>On LinkedIn, open <strong>Settings → Data privacy → Get a copy of your data</strong>, or go to <code>linkedin.com/mypreferences/d/download-my-data</code>.</li>
+        <li>Pick <strong>Connections</strong> only (it's the quick one) and press <strong>Request archive</strong>.</li>
+        <li>LinkedIn emails you a link, usually within 10 minutes. Download the zip and unzip it.</li>
+        <li>Import <strong>Connections.csv</strong> here. Each person keeps the date you connected, so a campaign can go to everyone connected since, say, September.</li>
+      </ol>
+      <p class="muted">Do it again every month or two: people you already have are merged, so only new connections are added. LinkedIn has no way for apps like this one to fetch them for you.</p>
+    </details>
     <div class="field">
       <label for="import-file">CSV file</label>
       <input id="import-file" name="file" type="file" accept=".csv,text/csv" required autofocus>
@@ -302,12 +335,12 @@
       </div>
     </fieldset>
 
-    <div class="field"><label for="d-notes">Notes: what you talked about</label><textarea id="d-notes" name="notes" rows="3"></textarea></div>
+    <div class="field"><label for="d-notes">Notes: what you talked about</label><textarea id="d-notes" name="notes" rows="12" placeholder="Where you met, what you talked about, what they're working on, what you promised to send…"></textarea></div>
     <div class="field">
       <label for="d-context">Context for this person's drafts</label>
-      <textarea id="d-context" name="context" rows="2" placeholder="e.g. send the slides from my talk, suggest a call in January"></textarea>
+      <textarea id="d-context" name="context" rows="10" placeholder="e.g. send the slides from my talk, suggest a call in January"></textarea>
     </div>
-    <div class="actions"><button type="submit">Save contact</button></div>
+    <div class="actions" id="create-actions"><button type="submit" class="strong">Add contact</button></div>
   </form>
 
   <section class="message" aria-labelledby="msg-title">
@@ -326,8 +359,14 @@
     <div class="actions">
       <button type="button" id="send-btn" class="strong">Copy &amp; open</button>
       <button type="button" id="sent-btn">Mark sent</button>
+      <button type="button" id="unskip-btn" hidden>Back in the queue</button>
     </div>
   </section>
+  <details class="history" id="history-box" hidden>
+    <summary>Earlier values</summary>
+    <p class="muted">Every change keeps what was there before. Restore puts it back.</p>
+    <ol id="history"></ol>
+  </details>
   <p id="detail-status" class="status-line" role="status"></p>
 </template>
 </body>

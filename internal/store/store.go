@@ -71,7 +71,29 @@ CREATE TABLE IF NOT EXISTS messages (
 	PRIMARY KEY (contact_id, campaign)
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS contact_history (
+	id INTEGER PRIMARY KEY,
+	contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+	field TEXT NOT NULL, old TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS contact_history_contact ON contact_history (contact_id, id);
 `
+
+// historyTrigger keeps the value each contact field had before a change, whoever made it (the app,
+// the CLI, Claude or an import). Edits to one field within two minutes count as one change, so
+// saving as you type keeps the value from before you started, not every keystroke.
+func historyTrigger() string {
+	var b strings.Builder
+	b.WriteString("DROP TRIGGER IF EXISTS contact_history;\nCREATE TRIGGER contact_history AFTER UPDATE ON contacts BEGIN\n")
+	for _, f := range ContactFields {
+		fmt.Fprintf(&b, `INSERT INTO contact_history (contact_id, field, old) SELECT OLD.id, '%[1]s', OLD.%[1]s
+	WHERE OLD.%[1]s IS NOT NEW.%[1]s AND NOT EXISTS (SELECT 1 FROM contact_history
+	WHERE contact_id = OLD.id AND field = '%[1]s' AND at > datetime('now', '-2 minutes'));
+`, f)
+	}
+	b.WriteString("END;")
+	return b.String()
+}
 
 // Open opens (creating if needed) the database at path, readable by the owner only.
 func Open(ctx context.Context, path string) (*Store, error) {
@@ -83,7 +105,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
-	if _, err := db.ExecContext(ctx, schema); err != nil {
+	if _, err := db.ExecContext(ctx, schema+historyTrigger()); err != nil {
 		return nil, errors.Join(fmt.Errorf("create schema: %w", err), db.Close())
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
@@ -248,6 +270,33 @@ func (s *Store) Update(ctx context.Context, id int64, f Fields) error {
 		return fmt.Errorf("update contact: %w", err)
 	}
 	return mustAffect(res)
+}
+
+// Change is the value a contact field had before it was changed.
+type Change struct {
+	ID    int64  `json:"id"`
+	Field string `json:"field"`
+	Old   string `json:"old"`
+	At    string `json:"at"` // UTC, "2006-01-02 15:04:05"
+}
+
+// History lists a contact's earlier values, newest first.
+func (s *Store) History(ctx context.Context, id int64) ([]Change, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT id, field, old, at FROM contact_history WHERE contact_id = ? ORDER BY id DESC LIMIT 100", id)
+	if err != nil {
+		return nil, fmt.Errorf("read history: %w", err)
+	}
+	defer closeRows(rows)
+	out := []Change{}
+	for rows.Next() {
+		var c Change
+		if err := rows.Scan(&c.ID, &c.Field, &c.Old, &c.At); err != nil {
+			return nil, fmt.Errorf("read history: %w", err)
+		}
+		out = append(out, c)
+	}
+	return out, rowsErr(rows)
 }
 
 // SetEvents replaces all event tags of a contact.

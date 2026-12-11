@@ -279,3 +279,34 @@ func TestVersionSeesOtherProcesses(t *testing.T) {
 		t.Error("a write from another connection should change the version")
 	}
 }
+
+func TestHistoryKeepsWhatAChangeReplaced(t *testing.T) {
+	st := open(t)
+	ctx := t.Context()
+	id, _ := add(t, st, store.Fields{"first_name": "Ada", "linkedin_url": "https://www.linkedin.com/in/ada"})
+	for _, f := range []store.Fields{
+		{"linkedin_url": ""},      // an accident
+		{"first_name": "Ad"},      // typing, saved as you go:
+		{"first_name": "Adaline"}, // one change, not two
+		{"first_name": "Adaline"}, // no change at all
+	} {
+		if err := st.Update(ctx, id, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changes, err := st.History(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(changes))
+	for _, c := range changes {
+		got = append(got, c.Field+"="+c.Old)
+	}
+	want := []string{"first_name=Ada", "linkedin_url=https://www.linkedin.com/in/ada"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("history = %v, want %v (newest first)", got, want)
+	}
+	if changes[0].At == "" {
+		t.Error("a change has no time")
+	}
+}

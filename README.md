@@ -74,6 +74,10 @@ tag people, and change contacts and campaigns. By hand: `claude mcp add reprise 
 To get your LinkedIn connections, go to Settings, then Data privacy, then Get a copy of your data, and
 choose Connections. LinkedIn emails you a zip that contains `Connections.csv`.
 
+Contacts save as you type. Every change keeps the value it replaced, whoever made it (you, Claude or an
+import): open **Earlier values** on a contact to restore one. Skipping someone only skips them in that
+campaign. The app works from the keyboard: press `?` to see the shortcuts.
+
 Your data is stored in your system's config folder (`~/Library/Application Support/reprise-crm` on
 macOS). Set `REPRISE_HOME` to store it somewhere else.
 

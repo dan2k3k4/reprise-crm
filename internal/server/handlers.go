@@ -94,6 +94,21 @@ func (s *Server) getContact(r *http.Request) (any, error) {
 	return withURL(row), nil
 }
 
+func (s *Server) history(r *http.Request) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.st.Get(r.Context(), id, ""); err != nil {
+		return nil, err // 404 for someone who doesn't exist
+	}
+	changes, err := s.st.History(r.Context(), id)
+	if err != nil {
+		return nil, err
+	}
+	return changes, nil
+}
+
 // contactInput is a contact form: its fields, plus the campaign the page is showing.
 type contactInput struct {
 	fields   store.Fields

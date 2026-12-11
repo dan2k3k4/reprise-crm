@@ -259,6 +259,30 @@ func TestDraftAndSettings(t *testing.T) {
 	}
 }
 
+func TestHistoryAndRestore(t *testing.T) {
+	h, st := setup(t)
+	id, _, err := st.Add(t.Context(), store.Fields{"first_name": "Ada", "notes": "met at the booth"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/contacts/" + itoa(id)
+	if w := call(t, h, http.MethodPost, path, `{"notes":""}`); w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body)
+	}
+	changes := decode[[]store.Change](t, get(t, h, path+"/history"))
+	if len(changes) != 1 || changes[0].Field != "notes" || changes[0].Old != "met at the booth" {
+		t.Fatalf("history = %+v", changes)
+	}
+	// restoring is an ordinary save of the old value
+	row := decode[map[string]any](t, call(t, h, http.MethodPost, path, `{"notes":"met at the booth"}`))
+	if row["notes"] != "met at the booth" {
+		t.Errorf("restored notes = %v", row["notes"])
+	}
+	if w := get(t, h, "/api/contacts/999/history"); w.Code != http.StatusNotFound {
+		t.Errorf("history of nobody = %d, want 404", w.Code)
+	}
+}
+
 func itoa(id int64) string { return strconv.FormatInt(id, 10) }
 
 // needsUnixTools skips tests that use cat/echo/true/false as a stand-in AI tool.

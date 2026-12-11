@@ -122,6 +122,17 @@ h3 {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+/* hidden means hidden, whatever display a class sets */
+[hidden] {
+  display: none !important;
+}
+/* headings take focus when a view opens, for screen readers; they aren't controls, so no ring */
+[tabindex="-1"]:focus {
+  outline: none;
+}
+html {
+  scroll-padding-block-start: 6rem; /* what gets focus is never hidden under the top bar */
+}
 
 /* Controls */
 button,
@@ -272,9 +283,21 @@ button {
 }
 
 .field {
+  position: relative;
   display: grid;
   gap: 0.3rem;
   min-inline-size: 0;
+  > .saved {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--muted);
+    &.error {
+      color: var(--danger);
+    }
+  }
   > label {
     font-size: 0.82rem;
     font-weight: 600;
@@ -343,6 +366,9 @@ legend {
 
 /* Top bar */
 .topbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
   gap: 0.5rem 2rem;
@@ -370,6 +396,16 @@ legend {
     stroke: var(--lime);
     stroke-width: 3.2;
     stroke-linecap: round;
+  }
+}
+.back-forward {
+  display: flex;
+  gap: 0.25rem;
+  margin-inline-end: -1rem;
+  .icon-button {
+    inline-size: 2.25rem;
+    min-block-size: 2.25rem;
+    border-color: transparent;
   }
 }
 .views {
@@ -418,6 +454,7 @@ main {
   max-inline-size: 84rem;
   margin-inline: auto;
   padding: var(--space);
+  padding-block-end: max(var(--space), 40vh); /* room to scroll the last things up to eye level */
   display: grid;
   gap: 1.25rem;
 }
@@ -1016,18 +1053,10 @@ th small {
     color: var(--muted);
   }
 }
+/* scrolls with the page: the notes are long, and opening someone scrolls to them */
 .detail {
-  position: sticky;
-  inset-block-start: var(--space);
-  max-block-size: calc(100dvh - 2 * var(--space));
-  overflow: auto;
+  align-self: start;
   gap: 1.25rem;
-}
-@media (width < 70rem) {
-  .detail {
-    position: static;
-    max-block-size: none;
-  }
 }
 .placeholder {
   color: var(--muted);
@@ -1044,6 +1073,88 @@ th small {
 #contact-form {
   display: grid;
   gap: 1rem;
+}
+/* long enough to write properly without resizing; grows with what you write where supported */
+#d-notes,
+#d-context {
+  field-sizing: content;
+  min-block-size: calc(12lh + 1.1rem);
+}
+#d-context {
+  min-block-size: calc(10lh + 1.1rem);
+}
+.history {
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  ol {
+    list-style: none;
+    margin: 0.75rem 0 0;
+    padding: 0;
+    display: grid;
+    gap: 0.75rem;
+  }
+  li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.2rem 1rem;
+    padding-block-end: 0.75rem;
+    border-block-end: 1px solid var(--line);
+    p {
+      margin: 0;
+      grid-column: 1;
+    }
+    button {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      align-self: center;
+    }
+  }
+  .old {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
+  }
+}
+.howto {
+  margin-block: 0.75rem;
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  ol {
+    padding-inline-start: 1.25rem;
+    display: grid;
+    gap: 0.4rem;
+  }
+  code {
+    overflow-wrap: anywhere;
+  }
+}
+.shortcuts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  dd {
+    margin: 0;
+  }
+}
+kbd {
+  display: inline-block;
+  min-inline-size: 1.6em;
+  padding: 0 0.35em;
+  border: 1px solid var(--line-strong);
+  border-block-end-width: 2px;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 0.85em;
+  text-align: center;
 }
 .events .chips {
   margin-block-end: 0.75rem;

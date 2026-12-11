@@ -54,6 +54,12 @@ interface ImportResult {
   merged: number;
   skipped: number;
 }
+interface Change {
+  id: number;
+  field: string;
+  old: string;
+  at: string;
+}
 type Draftable = Pick<Row, "events"> & Partial<Row>;
 type View = "queue" | "contacts" | "campaigns" | "settings";
 type Layout = "list" | "cards";
@@ -223,11 +229,29 @@ function audienceText(c: Campaign): string {
 const VIEWS: readonly View[] = ["queue", "contacts", "campaigns", "settings"];
 const isView = (v: string): v is View => (VIEWS as readonly string[]).includes(v);
 
-function currentView(): View {
-  const hash = location.hash.replace(/^#\/?/, "");
-  if (isView(hash)) return hash;
+/** The address: #/view, or #/contacts/<id> for one person, so Back and Forward return to them. */
+function route(): { view: View; id: number | null } {
+  const [first = "", second = ""] = location.hash.replace(/^#\/?/, "").split("/");
   const home = prefs.get("home");
-  return isView(home) ? home : "queue";
+  const view = isView(first) ? first : isView(home) ? home : "queue";
+  const id = Number(second);
+  return { view, id: view === "contacts" && Number.isInteger(id) && id > 0 ? id : null };
+}
+
+const currentView = (): View => route().view;
+
+/** Opens a contact as its own page in the history. */
+function openPerson(id: number): void {
+  const hash = `#/contacts/${String(id)}`;
+  if (location.hash === hash) void openContact(id, true);
+  else location.hash = hash;
+}
+
+/** Shows a view and puts focus on something in it, without the heading taking focus first. */
+function showAndFocus(view: View, target: string): void {
+  if (currentView() !== view) history.pushState(null, "", `#/${view}`);
+  showView(false);
+  $(target).focus();
 }
 
 const goTo = (view: View): void => {
@@ -246,11 +270,23 @@ function showView(focus: boolean): void {
   if (focus) $(`#${view}-title`).focus();
 }
 
+function onRoute(focus: boolean): void {
+  const { id } = route();
+  showView(focus && id === null);
+  if (id !== null) void openContact(id, focus);
+}
+
 function setupViews(): void {
   addEventListener("hashchange", () => {
-    showView(true);
+    onRoute(true);
   });
-  showView(false);
+  showView(false); // a contact in the address opens after the first load, once the campaign is known
+  $("#back").addEventListener("click", () => {
+    history.back();
+  });
+  $("#forward").addEventListener("click", () => {
+    history.forward();
+  });
 }
 
 // --- theme (two states: follow the system, or its opposite) -------------------
@@ -492,7 +528,7 @@ function noDraftYet(c: Row): HTMLElement[] {
       { className: "actions" },
       button("Draft now", () => draftOne(c), "go"),
       button("Add context", () => editContact(c.id)),
-      button("Skip for now", () => skip(c), "quiet push"),
+      button("Skip in this campaign", () => skip(c), "quiet push"),
     ),
   ];
 }
@@ -512,6 +548,15 @@ function draftEditor(c: Row): HTMLElement[] {
       );
     }, 600);
   });
+  area.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      send(c).catch((err: unknown) => {
+        say("#progress", errorText(err));
+      });
+    }
+  });
+  area.setAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
   return [
     el(
       "div",
@@ -528,7 +573,7 @@ function draftEditor(c: Row): HTMLElement[] {
       button(channel === "email" ? "Open in Gmail" : "Copy and open LinkedIn", () => send(c), "strong"),
       button("Mark sent", () => markSent(c)),
       button("Redo draft", () => draftOne(c)),
-      button("Skip for now", () => skip(c), "quiet push"),
+      button("Skip in this campaign", () => skip(c), "quiet push"),
     ),
   ];
 }
@@ -690,7 +735,10 @@ async function markSent(c: Row): Promise<void> {
 
 async function skip(c: Row): Promise<void> {
   await api(`/api/contacts/${String(c.id)}/message`, { campaign: c.campaign, status: "skipped" });
-  say("#progress", `Skipped ${fullName(c)} for this campaign. Find them in Contacts with the "skipped" status.`);
+  say(
+    "#progress",
+    `Skipped ${fullName(c)} in ${c.campaign} only: other campaigns still include them. To undo, open them in Contacts and press Back in the queue.`,
+  );
   removeItem(c);
   void loadContacts();
 }
@@ -703,10 +751,7 @@ function setLayout(layout: Layout): void {
   renderQueue();
 }
 
-function editContact(id: number): void {
-  goTo("contacts");
-  void openContact(id, true);
-}
+const editContact = openPerson;
 
 function setupQueue(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-layout]")) {
@@ -797,7 +842,9 @@ function rowCheckbox(c: Row): HTMLTableCellElement {
 
 function tableRow(c: Row): HTMLTableRowElement {
   const open = el("button", { type: "button", className: "name-button", textContent: fullName(c) });
-  open.addEventListener("click", () => void openContact(c.id, true));
+  open.addEventListener("click", () => {
+    openPerson(c.id);
+  });
   const tags = c.events.map((e) => el("span", { className: "tag", textContent: e }));
   const row = el(
     "tr",
@@ -817,13 +864,16 @@ function tableRow(c: Row): HTMLTableRowElement {
   row.addEventListener("click", (e) => {
     const target = e.target instanceof Element ? e.target : null;
     if (target?.closest(".check, .name-button") || getSelection()?.toString()) return;
-    void openContact(c.id, true);
+    openPerson(c.id);
   });
   return row;
 }
 
 function renderTable(): void {
   say("#count", `(${String(state.total)})`);
+  const scope = campaign() ? `in ${campaign()}` : "of one-off messages";
+  say("#status-col", `Status ${scope}`);
+  say("#f-status-label", `Status ${scope}`);
   $("#empty").hidden = state.total > 0;
   $("#rows").replaceChildren(...state.items.map(tableRow));
   say("#page-info", state.total ? `Page ${String(state.page)} of ${String(pageCount())}` : "");
@@ -946,21 +996,125 @@ async function changeEvent(c: Draftable, name: string, remove: boolean): Promise
 function wireContactForm(view: ParentNode, c: Draftable): void {
   const form = $<HTMLFormElement>("#contact-form", view);
   fillForm(form, c);
+  $("#create-actions", view).hidden = c.id !== undefined;
   form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    void saveContact(form, c);
+    e.preventDefault(); // saved contacts save field by field
+    if (c.id === undefined) void createContact(form, c);
+  });
+  if (state.current) autosave(form, state.current);
+}
+
+async function createContact(form: HTMLFormElement, c: Draftable): Promise<void> {
+  const saved = await api<Row>("/api/contacts", { ...formValues(form), events: c.events });
+  await reload();
+  renderContact(saved);
+  history.replaceState(null, "", `#/contacts/${String(saved.id)}`);
+  say("#detail-status", saved.created === false ? "Already in your contacts: merged into the existing one." : "Added.");
+}
+
+const fieldLabels: Record<string, string> = {
+  first_name: "First name",
+  last_name: "Last name",
+  email: "Email",
+  title: "Job title",
+  company: "Company",
+  linkedin_url: "LinkedIn profile",
+  connected_on: "Connected on",
+  notes: "Notes",
+  context: "Context",
+};
+const fieldValue = (c: object, name: string): string => {
+  const v: unknown = Reflect.get(c, name);
+  return typeof v === "string" ? v : "";
+};
+type Editable = HTMLInputElement | HTMLTextAreaElement;
+const editable = (t: EventTarget | null): t is Editable =>
+  (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) && t.name !== "";
+
+/** A saved contact saves each field shortly after you stop typing, and when you leave it. */
+function autosave(form: HTMLFormElement, c: Row): void {
+  const timers = new Map<string, number>();
+  const save = async (field: Editable): Promise<void> => {
+    clearTimeout(timers.get(field.name));
+    timers.delete(field.name);
+    if (field.value === fieldValue(c, field.name)) return;
+    mark(field, "Saving…");
+    try {
+      const saved = await api<Row>(`/api/contacts/${String(c.id)}`, { [field.name]: field.value });
+      Reflect.set(c, field.name, fieldValue(saved, field.name));
+      if (document.activeElement !== field) field.value = fieldValue(saved, field.name); // e.g. a tidied LinkedIn URL
+      mark(field, "Saved");
+      say("#detail-title", fullName(c));
+      void loadContacts();
+      void loadHistory(c);
+    } catch (err) {
+      mark(field, `Not saved: ${errorText(err)}`, true);
+    }
+  };
+  form.addEventListener("input", (e) => {
+    const field = e.target;
+    if (!editable(field)) return;
+    clearTimeout(timers.get(field.name));
+    timers.set(
+      field.name,
+      setTimeout(() => void save(field), 700),
+    );
+  });
+  form.addEventListener("change", (e) => {
+    if (editable(e.target)) void save(e.target);
   });
 }
 
-async function saveContact(form: HTMLFormElement, c: Draftable): Promise<void> {
-  const fields = formValues(form);
-  const saved =
-    c.id === undefined
-      ? await api<Row>("/api/contacts", { ...fields, events: c.events })
-      : await api<Row>(`/api/contacts/${String(c.id)}`, fields);
-  await reload();
-  renderContact(saved);
-  say("#detail-status", saved.created === false ? "Already in your contacts: merged into the existing one." : "Saved.");
+/** The small "Saved" next to a field's label. */
+function mark(field: Editable, text: string, error = false): void {
+  const box = field.closest(".field");
+  if (!box) return;
+  let note = box.querySelector<HTMLElement>(".saved");
+  if (!note) {
+    note = el("span", { className: "saved" });
+    note.setAttribute("aria-live", "polite");
+    box.append(note);
+  }
+  note.textContent = text;
+  note.classList.toggle("error", error);
+  clearTimeout(Number(note.dataset["timer"]));
+  if (text === "Saved") {
+    const done = note;
+    done.dataset["timer"] = String(
+      setTimeout(() => {
+        done.textContent = "";
+      }, 2500),
+    );
+  }
+}
+
+const when = (at: string): string =>
+  new Date(`${at.replace(" ", "T")}Z`).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/** Earlier values of the contact's fields, each with a way to put it back. */
+async function loadHistory(c: Row): Promise<void> {
+  const changes = await api<Change[]>(`/api/contacts/${String(c.id)}/history`);
+  const box = document.querySelector<HTMLDetailsElement>("#history-box");
+  if (!box || state.current?.id !== c.id) return; // someone else is open by now
+  const shown = changes.filter((x) => x.old !== fieldValue(c, x.field)); // restoring that would change nothing
+  box.hidden = shown.length === 0;
+  $("#history").replaceChildren(
+    ...shown.map((x) =>
+      el(
+        "li",
+        {},
+        el("p", { className: "muted", textContent: `${fieldLabels[x.field] ?? x.field} · ${when(x.at)}` }),
+        el("p", { className: "old", textContent: x.old || "(empty)" }),
+        button("Restore", () => restore(c, x)),
+      ),
+    ),
+  );
+}
+
+async function restore(c: Row, x: Change): Promise<void> {
+  renderContact(await api<Row>(`/api/contacts/${String(c.id)}`, { [x.field]: x.old }));
+  say("#detail-status", `Restored the earlier ${(fieldLabels[x.field] ?? x.field).toLowerCase()}.`);
+  void loadContacts();
 }
 
 const sendLabel = (channel: string): string => (channel === "email" ? "Open in Gmail" : "Copy and open LinkedIn");
@@ -977,6 +1131,16 @@ function wireMessage(view: ParentNode, c: Row): void {
   $<HTMLButtonElement>("#draft-btn", view).addEventListener("click", (e) => void draftInDetail(c, e.currentTarget));
   $("#send-btn", view).addEventListener("click", () => void sendFromDetail(c));
   $("#sent-btn", view).addEventListener("click", () => void markSentFromDetail(c));
+  const unskip = $("#unskip-btn", view);
+  unskip.hidden = c.status !== "skipped" || !campaign();
+  unskip.addEventListener("click", () => void backInQueue(c));
+}
+
+async function backInQueue(c: Row): Promise<void> {
+  renderContact(await api<Row>(`/api/contacts/${String(c.id)}/message`, { status: c.draft ? "drafted" : "new" }));
+  say("#detail-status", `Back in the queue for ${campaign()}.`);
+  void loadContacts();
+  void loadQueue();
 }
 
 async function draftInDetail(c: Row, button: EventTarget | null): Promise<void> {
@@ -1039,6 +1203,7 @@ function renderContact(c: Draftable, focus = false): void {
   message.hidden = state.current === null;
   if (state.current) wireMessage(view, state.current);
   $("#detail").replaceChildren(view);
+  if (state.current) void loadHistory(state.current);
   for (const row of $<HTMLTableSectionElement>("#rows").rows) {
     row.toggleAttribute("aria-current", false);
   }
@@ -1221,6 +1386,108 @@ async function saveSettings(form: HTMLFormElement): Promise<void> {
   }
 }
 
+// --- keyboard -------------------------------------------------------------------
+
+/** True when keys belong to a field being typed in, so shortcuts must leave them alone. */
+const typing = (t: EventTarget | null): boolean =>
+  t instanceof HTMLTextAreaElement ||
+  t instanceof HTMLSelectElement ||
+  (t instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit"].includes(t.type)) ||
+  (t instanceof HTMLElement && t.isContentEditable);
+
+const focusIn = (item: Element | undefined): void => {
+  const target = item?.matches("button, a") ? item : item?.querySelector("button, a");
+  if (target instanceof HTMLElement) target.focus();
+};
+
+/** Arrow keys move between the items in a container: tabs, people, rows or cards. */
+function arrows(container: HTMLElement, items: string, prev: string[], next: string[]): void {
+  container.addEventListener("keydown", (e) => {
+    if (typing(e.target) || e.altKey || e.metaKey || e.ctrlKey || !(e.target instanceof Node)) return;
+    const all = [...container.querySelectorAll(items)];
+    const i = all.findIndex((x) => x.contains(e.target as Node));
+    const step = prev.includes(e.key) ? -1 : next.includes(e.key) ? 1 : 0;
+    if (i < 0 || !step) return;
+    e.preventDefault();
+    focusIn(all[Math.min(all.length - 1, Math.max(0, i + step))]);
+  });
+}
+
+/** The first thing to land on with the arrow keys in the current view. */
+function firstItem(): Element | undefined {
+  const view = currentView();
+  if (view === "queue") return document.querySelector(".people [aria-current], .card") ?? undefined;
+  if (view === "contacts") return document.querySelector("#rows .name-button") ?? undefined;
+  return undefined;
+}
+
+/** Esc from a draft or a contact's details returns to where you were in the list. */
+function backToList(t: EventTarget | null): boolean {
+  if (!(t instanceof Element)) return false;
+  const to = t.closest(".sheet")
+    ? document.querySelector(".people [aria-current]")
+    : t.closest("#detail")
+      ? document.querySelector("#rows tr[aria-current] .name-button")
+      : null;
+  if (to instanceof HTMLElement) to.focus();
+  return to !== null;
+}
+
+function shortcut(e: KeyboardEvent): boolean {
+  const back = (e.metaKey || e.ctrlKey) && e.key === "[";
+  const forward = (e.metaKey || e.ctrlKey) && e.key === "]";
+  if (back || forward) {
+    if (back) history.back();
+    else history.forward();
+    return true;
+  }
+  if (e.key === "Escape") return backToList(e.target);
+  if (typing(e.target) || e.metaKey || e.ctrlKey) return false;
+  if (e.altKey) {
+    if (e.key === "ArrowLeft") history.back();
+    else if (e.key === "ArrowRight") history.forward();
+    return e.key === "ArrowLeft" || e.key === "ArrowRight";
+  }
+  const view = VIEWS[Number(e.key) - 1];
+  if (view && e.key.length === 1) goTo(view);
+  else if (e.key === "/") showAndFocus("contacts", "#q");
+  else if (e.key === "?") showAndFocus("settings", "#shortcuts");
+  else if (e.key === "ArrowDown" && (e.target === document.body || (e.target as Element).matches("h1"))) {
+    focusIn(firstItem());
+  } else return false;
+  return true;
+}
+
+function setupKeys(): void {
+  addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
+    if (shortcut(e)) e.preventDefault();
+  });
+  arrows($(".views"), "a", ["ArrowLeft"], ["ArrowRight"]);
+  arrows($("#rows"), ".name-button", ["ArrowUp"], ["ArrowDown"]);
+  const queueBody = $("#queue-body");
+  arrows(queueBody, ".people button", ["ArrowUp"], ["ArrowDown"]);
+  arrows(queueBody, ".card", ["ArrowLeft", "ArrowUp"], ["ArrowRight", "ArrowDown"]);
+  // moving through the queue shows each person's draft; → goes into it
+  queueBody.addEventListener("focusin", (e) => {
+    const b = e.target instanceof Element ? e.target.closest<HTMLElement>(".people button") : null;
+    const id = Number(b?.dataset["id"]);
+    if (id && id !== queue.pick) pick(id);
+  });
+  queueBody.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowRight" || !(e.target instanceof Element) || !e.target.closest(".people")) return;
+    e.preventDefault();
+    const sheet = document.querySelector(".sheet");
+    (sheet?.querySelector<HTMLElement>("#q-draft") ?? sheet?.querySelector<HTMLElement>("button"))?.focus();
+  });
+  $("#rows").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight" && e.target instanceof HTMLElement && e.target.matches(".name-button")) {
+      e.preventDefault();
+      e.target.click();
+    }
+  });
+}
+
 // --- live updates: drafts saved by Claude or the CLI show up on their own ------
 
 /** The data version the page shows; -1 until the first load. */
@@ -1231,6 +1498,8 @@ const dataVersion = async (): Promise<number> => (await api<{ version: number }>
 async function firstLoad(): Promise<void> {
   seenVersion = await dataVersion();
   await reload();
+  const { id } = route();
+  if (id !== null) await openContact(id);
 }
 
 async function checkForChanges(): Promise<void> {
@@ -1253,6 +1522,7 @@ function start(): void {
   setupImport();
   setupCampaigns();
   setupSettings();
+  setupKeys();
   for (const b of document.querySelectorAll("[data-close]")) {
     b.addEventListener("click", () => b.closest("dialog")?.close());
   }

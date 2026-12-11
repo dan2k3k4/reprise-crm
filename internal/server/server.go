@@ -65,6 +65,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/contacts/{id}", s.api(s.getContact))
 	mux.HandleFunc("POST /api/contacts", s.api(s.addContact))
 	mux.HandleFunc("POST /api/contacts/{id}", s.api(s.updateContact))
+	mux.HandleFunc("GET /api/contacts/{id}/history", s.api(s.history))
 	mux.HandleFunc("POST /api/contacts/{id}/message", s.api(s.saveMessage))
 	mux.HandleFunc("POST /api/contacts/{id}/draft", s.api(s.draft))
 	mux.HandleFunc("POST /api/contacts/{id}/sent", s.api(s.markSent))
