@@ -283,6 +283,28 @@ func TestHistoryAndRestore(t *testing.T) {
 	}
 }
 
+func TestContactsListShowsEveryone(t *testing.T) {
+	h, st := setup(t)
+	ctx := t.Context()
+	for _, p := range []struct{ name, event string }{{"Ada", "Paris"}, {"Ken", "LinkedIn"}} {
+		if _, _, err := st.Add(ctx, store.Fields{"first_name": p.name}, []string{p.event}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.SaveCampaign(ctx, store.Campaign{Name: "Paris", Event: "Paris"}); err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]int{
+		"campaign=Paris":                  1, // the queue: the campaign's audience
+		"campaign=Paris&all=1":            2, // the Contacts list: everyone
+		"campaign=Paris&all=1&status=new": 1, // a status: at that point in the campaign
+	} {
+		if got := decode[page](t, get(t, h, "/api/contacts?"+query)).Total; got != want {
+			t.Errorf("%s: %d contacts, want %d", query, got, want)
+		}
+	}
+}
+
 func itoa(id int64) string { return strconv.FormatInt(id, 10) }
 
 // needsUnixTools skips tests that use cat/echo/true/false as a stand-in AI tool.

@@ -349,6 +349,7 @@ async function loadContacts(): Promise<void> {
     q: input("#q").value.trim(),
     event: select("#f-event").value,
     status: select("#f-status").value,
+    all: 1,
     size: pageSize(),
     page: state.page,
   };
@@ -853,7 +854,8 @@ function tableRow(c: Row): HTMLTableRowElement {
     el("th", { scope: "row" }, open, el("small", { textContent: c.title })),
     el("td", { textContent: c.company }),
     el("td", {}, el("span", { className: "tags" }, ...tags)),
-    el("td", {}, el("span", { className: `status ${c.status}`, textContent: c.status })),
+    // "new" would also show for everyone outside the campaign; only what happened is worth a label
+    el("td", {}, c.status === "new" ? "" : el("span", { className: `status ${c.status}`, textContent: c.status })),
   );
   const company = row.cells[2];
   const status = row.cells[4];

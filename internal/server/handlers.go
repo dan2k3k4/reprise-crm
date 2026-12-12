@@ -70,6 +70,8 @@ func (s *Server) listContacts(r *http.Request) (any, error) {
 	f := store.Filter{
 		Campaign: q.Get("campaign"), Event: q.Get("event"), Status: q.Get("status"), Search: q.Get("q"),
 		Limit: size, Offset: max(num-1, 0) * size,
+		// all=1 (the Contacts list): everyone, unless a status asks who is at that point in the campaign
+		AnyAudience: q.Get("all") == "1" && q.Get("status") == "",
 	}
 	rows, total, err := s.st.Query(r.Context(), f)
 	if err != nil {

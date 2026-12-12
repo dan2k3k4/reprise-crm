@@ -118,3 +118,18 @@ test("the top bar stays in view when you scroll", async ({ page, reprise }) => {
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(100);
   expect((await page.locator(".topbar").boundingBox())?.y).toBe(0);
 });
+
+test("Contacts lists everyone, not only the campaign open in the queue", async ({ page, reprise }) => {
+  reprise.campaign("Paris", ["Ada"]);
+  reprise.campaign("LinkedIn", ["Ken", "Dennis"]);
+  await reprise.start();
+  await page.goto(`${reprise.url}/#/queue`);
+  await page.locator("#campaign").selectOption("Paris");
+  await page.getByRole("link", { name: "Contacts" }).click();
+  await expect(page.locator("#rows tr")).toHaveCount(3);
+  await page.locator("#f-event").selectOption("LinkedIn");
+  await expect(page.locator("#rows tr")).toHaveCount(2);
+  await page.locator("#f-event").selectOption("");
+  await page.locator("#f-status").selectOption("new"); // a status means: at that point in Paris
+  await expect(page.locator("#rows tr")).toHaveCount(1);
+});

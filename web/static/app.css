@@ -124,6 +124,7 @@ h3 {
 }
 /* hidden means hidden, whatever display a class sets */
 [hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: it must beat every class that sets display */
   display: none !important;
 }
 /* headings take focus when a view opens, for screen readers; they aren't controls, so no ring */
@@ -401,7 +402,8 @@ legend {
 .back-forward {
   display: flex;
   gap: 0.25rem;
-  margin-inline-end: -1rem;
+  padding-inline-end: 1.25rem;
+  border-inline-end: 1px solid var(--bar-line); /* history, not the tabs: kept apart */
   .icon-button {
     inline-size: 2.25rem;
     min-block-size: 2.25rem;
@@ -841,12 +843,8 @@ progress::-moz-progress-bar {
 /* Settings */
 .settings {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: 1.25rem;
-  align-items: start;
-  @media (width < 60rem) {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  max-inline-size: 52rem;
 }
 
 /* Contacts */
