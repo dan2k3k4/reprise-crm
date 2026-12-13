@@ -293,6 +293,7 @@ func (a *app) printRow(r *store.Row) {
 	lines := []string{header}
 	for _, kv := range [][2]string{
 		{"email", r.Email},
+		{"cc", r.CC},
 		{"title", r.Title},
 		{"company", r.Company},
 		{"linkedin", r.LinkedInURL},
