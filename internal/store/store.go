@@ -32,7 +32,7 @@ func Invalid(msg string) error { return &ValidationError{msg} }
 
 // ContactFields are the editable contact columns, in display order.
 var ContactFields = []string{
-	"first_name", "last_name", "email", "title", "company", "linkedin_url", "connected_on", "notes", "context",
+	"first_name", "last_name", "email", "cc", "title", "company", "linkedin_url", "connected_on", "notes", "context",
 }
 
 // Fields is a partial set of contact columns, keyed by ContactFields names.
@@ -49,7 +49,7 @@ const schema = `
 CREATE TABLE IF NOT EXISTS contacts (
 	id INTEGER PRIMARY KEY,
 	first_name TEXT NOT NULL DEFAULT '', last_name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '',
-	title TEXT NOT NULL DEFAULT '', company TEXT NOT NULL DEFAULT '', linkedin_url TEXT NOT NULL DEFAULT '',
+	cc TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', company TEXT NOT NULL DEFAULT '', linkedin_url TEXT NOT NULL DEFAULT '',
 	connected_on TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', context TEXT NOT NULL DEFAULT '',
 	created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
 	updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -79,6 +79,21 @@ CREATE TABLE IF NOT EXISTS contact_history (
 CREATE INDEX IF NOT EXISTS contact_history_contact ON contact_history (contact_id, id);
 `
 
+// migrate adds the columns newer versions need to databases made by older ones.
+// ponytail: one column check; a schema version in settings when there are several.
+func migrate(ctx context.Context, db *sql.DB) error {
+	var has int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('contacts') WHERE name = 'cc'`).Scan(&has); err != nil {
+		return fmt.Errorf("check schema: %w", err)
+	}
+	if has == 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE contacts ADD COLUMN cc TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("add cc column: %w", err)
+		}
+	}
+	return nil
+}
+
 // historyTrigger keeps the value each contact field had before a change, whoever made it (the app,
 // the CLI, Claude or an import). Edits to one field within two minutes count as one change, so
 // saving as you type keeps the value from before you started, not every keystroke.
@@ -105,8 +120,14 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
-	if _, err := db.ExecContext(ctx, schema+historyTrigger()); err != nil {
+	if _, err := db.ExecContext(ctx, schema); err != nil {
 		return nil, errors.Join(fmt.Errorf("create schema: %w", err), db.Close())
+	}
+	if err := migrate(ctx, db); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	if _, err := db.ExecContext(ctx, historyTrigger()); err != nil {
+		return nil, errors.Join(fmt.Errorf("create history trigger: %w", err), db.Close())
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
 		return nil, errors.Join(fmt.Errorf("protect database file: %w", err), db.Close())

@@ -91,6 +91,7 @@ func Prompt(r *store.Row, channel string, v Voice, brief string) string {
 	fields := []struct{ name, value string }{
 		{"name", r.Name()},
 		{"email", r.Email},
+		{"also copied (CC) on the email, greet them too if the context says so", r.CC},
 		{"title", r.Title},
 		{"company", r.Company},
 		{"linkedin profile", r.LinkedInURL},
@@ -167,6 +168,9 @@ func SendURL(r *store.Row) string {
 	if r.Channel == ChannelEmail && r.Email != "" {
 		subject, body := SplitSubject(r.Draft)
 		q := url.Values{"view": {"cm"}, "fs": {"1"}, "to": {r.Email}, "su": {subject}, "body": {body}}
+		if r.CC != "" {
+			q.Set("cc", r.CC)
+		}
 		return "https://mail.google.com/mail/?" + strings.ReplaceAll(q.Encode(), "+", "%20")
 	}
 	u, err := url.Parse(r.LinkedInURL)

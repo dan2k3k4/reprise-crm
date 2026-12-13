@@ -7,6 +7,7 @@ interface Row {
   first_name: string;
   last_name: string;
   email: string;
+  cc: string;
   title: string;
   company: string;
   linkedin_url: string;
@@ -1018,6 +1019,7 @@ const fieldLabels: Record<string, string> = {
   first_name: "First name",
   last_name: "Last name",
   email: "Email",
+  cc: "CC",
   title: "Job title",
   company: "Company",
   linkedin_url: "LinkedIn profile",

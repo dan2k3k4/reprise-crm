@@ -12,7 +12,7 @@ ever sent automatically.
 - **Campaigns.** Write to a group with one shared brief, such as "great meeting you in Paris" or "happy
   holidays". Each person still gets a message written for them.
 - **Within LinkedIn's terms.** Reprise copies the draft and opens their profile. You paste the message
-  and press send. Email opens a prefilled Gmail window.
+  and press send. Email opens a prefilled Gmail window, with anyone in the contact's CC field copied.
 
 ## Install
 

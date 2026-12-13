@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,8 @@ import (
 	"time"
 
 	"github.com/dan2k3k4/reprise-crm/internal/store"
+
+	_ "modernc.org/sqlite"
 )
 
 func open(t *testing.T) *store.Store {
@@ -308,5 +311,36 @@ func TestHistoryKeepsWhatAChangeReplaced(t *testing.T) {
 	}
 	if changes[0].At == "" {
 		t.Error("a change has no time")
+	}
+}
+
+func TestOpenAddsCCToOlderDatabases(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), `CREATE TABLE contacts (id INTEGER PRIMARY KEY,
+	first_name TEXT NOT NULL DEFAULT '', last_name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '',
+	title TEXT NOT NULL DEFAULT '', company TEXT NOT NULL DEFAULT '', linkedin_url TEXT NOT NULL DEFAULT '',
+	connected_on TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', context TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+	INSERT INTO contacts (first_name, email) VALUES ('Ada', 'ada@example.com')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.Update(t.Context(), 1, store.Fields{"cc": "bob@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := st.Get(t.Context(), 1, "")
+	if err != nil || c.CC != "bob@example.com" {
+		t.Fatalf("cc = %q, %v", c.CC, err)
 	}
 }

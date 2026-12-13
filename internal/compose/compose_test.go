@@ -49,6 +49,13 @@ func TestSendURL(t *testing.T) {
 	if got := compose.SendURL(email); !strings.Contains(got, "su=Hi%20Ada") || !strings.Contains(got, "body=Great%20chat%20%26%20thanks") {
 		t.Errorf("gmail link = %s", got)
 	}
+	if got := compose.SendURL(email); strings.Contains(got, "cc=") {
+		t.Errorf("no CC wanted: %s", got)
+	}
+	email.CC = "bob@example.com, cy@example.com"
+	if got := compose.SendURL(email); !strings.Contains(got, "cc=bob%40example.com%2C%20cy%40example.com") {
+		t.Errorf("gmail link without CC: %s", got)
+	}
 	for url, ok := range map[string]bool{
 		"https://www.linkedin.com/in/ada":            true,
 		"https://linkedin.com/in/ada":                true,
