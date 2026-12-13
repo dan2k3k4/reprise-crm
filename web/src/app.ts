@@ -655,8 +655,12 @@ async function draftOne(c: Row, signal?: AbortSignal): Promise<DraftResult> {
 }
 
 async function draftAll(): Promise<void> {
-  const todo = waiting();
-  if (!todo.length) return;
+  await draftMany(waiting());
+}
+
+// draftMany writes (or rewrites) the drafts of the given people, four at a time.
+async function draftMany(todo: Row[]): Promise<void> {
+  if (!todo.length || queue.run) return;
   const tool = await api<Settings>("/api/settings");
   if (!tool.agent && !tool.detected) {
     await api("/api/ask-claude", { campaign: todo[0]?.campaign });
@@ -832,13 +836,23 @@ function renderTiles(): void {
 
 // --- contacts table --------------------------------------------------------------
 
+let lastChecked = -1; // row index of the last checkbox clicked, for shift-click ranges
+
 function rowCheckbox(c: Row): HTMLTableCellElement {
   const check = el("input", { type: "checkbox", checked: state.selected.has(c.id) });
   check.setAttribute("aria-label", `Select ${fullName(c)}`);
-  check.addEventListener("change", () => {
-    if (check.checked) state.selected.add(c.id);
-    else state.selected.delete(c.id);
-    renderBulk();
+  check.addEventListener("click", (e) => {
+    const at = state.items.findIndex((x) => x.id === c.id);
+    // shift-click selects (or clears) every row between this one and the last one clicked
+    const from = e.shiftKey && lastChecked >= 0 ? Math.min(lastChecked, at) : at;
+    const to = e.shiftKey && lastChecked >= 0 ? Math.max(lastChecked, at) : at;
+    for (const x of state.items.slice(from, to + 1)) {
+      if (check.checked) state.selected.add(x.id);
+      else state.selected.delete(x.id);
+    }
+    lastChecked = at;
+    if (from === to) renderBulk();
+    else renderTable();
   });
   return el("td", { className: "check" }, el("label", { className: "hit" }, check));
 }
@@ -890,6 +904,11 @@ function renderBulk(): void {
   const { selected, items } = state;
   $("#bulk").hidden = selected.size === 0;
   say("#selected-count", `${String(selected.size)} selected`);
+  const c = campaign();
+  const redraft = $<HTMLButtonElement>("#bulk-draft");
+  redraft.hidden = !c;
+  delete redraft.dataset["armed"];
+  redraft.textContent = `Draft again in ${c}`;
   const onPage = items.filter((c) => selected.has(c.id)).length;
   const all = input("#select-page");
   all.checked = items.length > 0 && onPage === items.length;
@@ -908,6 +927,23 @@ async function bulkTag(remove: boolean): Promise<void> {
   state.selected.clear();
   await reload();
   if (state.current) await openContact(state.current.id);
+}
+
+// redraft writes new drafts for the selected people in the open campaign. Drafts you may have
+// edited are replaced, so the first click asks, and a second click within a few seconds does it.
+async function redraft(button: HTMLButtonElement): Promise<void> {
+  const rows = state.items.filter((c) => state.selected.has(c.id)).map((c) => ({ ...c, campaign: campaign() }));
+  const drafted = rows.filter((c) => c.draft.trim()).length;
+  if (drafted && !button.dataset["armed"]) {
+    button.dataset["armed"] = "1";
+    button.textContent = `Replace ${String(drafted)} draft${drafted === 1 ? "" : "s"}? Click again`;
+    setTimeout(renderBulk, 5000);
+    return;
+  }
+  state.selected.clear();
+  renderTable();
+  location.hash = "#/queue"; // the run's progress, and the new drafts, are there
+  await draftMany(rows);
 }
 
 async function changePage(delta: number): Promise<void> {
@@ -932,6 +968,9 @@ function setupTable(): void {
   });
   $("#bulk-tag").addEventListener("click", () => void bulkTag(false));
   $("#bulk-untag").addEventListener("click", () => void bulkTag(true));
+  $("#bulk-draft").addEventListener("click", (e) => {
+    if (e.currentTarget instanceof HTMLButtonElement) void redraft(e.currentTarget);
+  });
   $("#bulk-clear").addEventListener("click", () => {
     state.selected.clear();
     renderTable();

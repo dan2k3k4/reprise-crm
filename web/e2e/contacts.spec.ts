@@ -133,3 +133,26 @@ test("Contacts lists everyone, not only the campaign open in the queue", async (
   await page.locator("#f-status").selectOption("new"); // a status means: at that point in Paris
   await expect(page.locator("#rows tr")).toHaveCount(1);
 });
+
+test("shift-click selects a range, and the selection can be drafted again", async ({ page, reprise }) => {
+  reprise.campaign("Paris", ["Ada", "Alan", "Grace", "Linus"]);
+  await reprise.start();
+  await page.goto(`${reprise.url}/#/queue`);
+  await page.locator("#campaign").selectOption("Paris");
+  await page.getByRole("link", { name: "Contacts" }).click();
+  const box = (name: string) => page.getByRole("checkbox", { name: `Select ${name}` });
+  await box("Linus").click();
+  await box("Alan").click({ modifiers: ["Shift"] });
+  await expect(page.locator("#selected-count")).toHaveText("3 selected");
+  await page.getByRole("button", { name: "Draft again in Paris" }).click();
+  await expect(page.locator("#progress")).toHaveText("Finished: 3 drafted.");
+  expect(reprise.cli("list", "--campaign", "Paris", "--status", "drafted")).not.toContain("Ada");
+
+  // drafts that exist are only replaced after a second click
+  await page.getByRole("link", { name: "Contacts" }).click();
+  await box("Grace").click();
+  await page.locator("#bulk-draft").click();
+  await expect(page.locator("#bulk-draft")).toHaveText("Replace 1 draft? Click again");
+  await page.locator("#bulk-draft").click();
+  await expect(page.locator("#progress")).toHaveText("Finished: 1 drafted.");
+});
