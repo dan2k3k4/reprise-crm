@@ -568,6 +568,7 @@ function draftEditor(c: Row): HTMLElement[] {
         htmlFor: "q-draft",
         textContent: `${channel === "email" ? "Email" : "LinkedIn message"} · edits save as you type`,
       }),
+      ...(channel === "email" ? [envelope(c)] : []),
       area,
     ),
     el(
@@ -581,6 +582,13 @@ function draftEditor(c: Row): HTMLElement[] {
   ];
 }
 
+// envelope shows who an email goes to and who is copied, as Gmail will fill them in.
+function envelope(c: Row): HTMLElement {
+  const lines = [`To: ${c.email || "no email address yet"}`];
+  if (c.cc) lines.push(`CC: ${c.cc}`);
+  return el("p", { className: "envelope muted", textContent: lines.join("\n") });
+}
+
 function cardsView(): HTMLElement {
   return el("ul", { className: "cards" }, ...queue.items.map(card));
 }
@@ -591,6 +599,7 @@ function card(c: Row): HTMLElement {
     li.append(writingLines());
   } else if (c.draft) {
     li.append(
+      ...(channelFor(c) === "email" ? [envelope(c)] : []),
       el("p", { className: "excerpt", textContent: c.draft }),
       el(
         "div",

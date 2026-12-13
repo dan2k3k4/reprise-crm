@@ -99,3 +99,13 @@ test("a draft written elsewhere appears without a reload, and never under your t
   await expect(page.locator("#q-draft")).toBeFocused();
   await expect(page.locator("#q-draft")).toHaveValue("Hi Ada, still typing");
 });
+
+test("an email draft shows who it goes to and who is copied", async ({ page, reprise }) => {
+  reprise.campaign("Paris", ["Ada"]);
+  const id = reprise.cli("list", "--campaign", "Paris").trim().split(/\s+/)[0] ?? "";
+  reprise.cli("edit", id, "--cc", "bob@example.com, cy@example.com");
+  await open(page, reprise, "Paris");
+  await page.locator("#draft-all").click();
+  await expect(page.locator("#progress")).toHaveText("Finished: 1 drafted.");
+  await expect(page.locator(".envelope").first()).toContainText("CC: bob@example.com, cy@example.com");
+});

@@ -1220,3 +1220,9 @@ label.check input {
   inline-size: 1.1rem;
   block-size: 1.1rem;
 }
+.envelope {
+  white-space: pre-line;
+  margin: 0 0 0.5rem;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
