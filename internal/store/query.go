@@ -25,7 +25,8 @@ type Row struct {
 	FirstName     string   `json:"first_name"`
 	LastName      string   `json:"last_name"`
 	Email         string   `json:"email"`
-	CC            string   `json:"cc"` // more addresses to copy on emails, comma separated
+	AlsoTo        string   `json:"also_to"` // more addresses to send emails to, comma separated
+	CC            string   `json:"cc"`      // more addresses to copy on emails, comma separated
 	Title         string   `json:"title"`
 	Company       string   `json:"company"`
 	LinkedInURL   string   `json:"linkedin_url"`
@@ -121,7 +122,7 @@ func (s *Store) Campaigns(ctx context.Context) ([]Campaign, error) {
 	return out, rowsErr(rows)
 }
 
-const selectRows = `SELECT c.id, c.first_name, c.last_name, c.email, c.cc, c.title, c.company, c.linkedin_url,
+const selectRows = `SELECT c.id, c.first_name, c.last_name, c.email, c.also_to, c.cc, c.title, c.company, c.linkedin_url,
 	c.connected_on, c.notes, c.context, c.created_at, c.updated_at,
 	(SELECT json_group_array(event) FROM contact_events WHERE contact_id = c.id),
 	COALESCE(m.channel, ''), COALESCE(m.draft, ''), COALESCE(NULLIF(m.status, ''), 'new'), COALESCE(m.sent_at, ''),
@@ -188,7 +189,7 @@ func (s *Store) Query(ctx context.Context, f Filter) ([]Row, int, error) {
 	for rows.Next() {
 		r := Row{Campaign: f.Campaign}
 		var events string
-		if err := rows.Scan(&r.ID, &r.FirstName, &r.LastName, &r.Email, &r.CC, &r.Title, &r.Company, &r.LinkedInURL,
+		if err := rows.Scan(&r.ID, &r.FirstName, &r.LastName, &r.Email, &r.AlsoTo, &r.CC, &r.Title, &r.Company, &r.LinkedInURL,
 			&r.ConnectedOn, &r.Notes, &r.Context, &r.CreatedAt, &r.UpdatedAt, &events,
 			&r.Channel, &r.Draft, &r.Status, &r.SentAt, &r.LastContacted, &total); err != nil {
 			return nil, 0, fmt.Errorf("query contacts: %w", err)

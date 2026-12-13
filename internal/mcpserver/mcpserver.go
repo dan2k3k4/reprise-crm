@@ -275,6 +275,7 @@ type contactInput struct {
 	FirstName   string `json:"first_name,omitempty"`
 	LastName    string `json:"last_name,omitempty"`
 	Email       string `json:"email,omitempty"`
+	AlsoTo      string `json:"also_to,omitempty" jsonschema:"more email addresses to send to, comma separated"`
 	CC          string `json:"cc,omitempty" jsonschema:"more email addresses to copy, comma separated"`
 	Title       string `json:"title,omitempty" jsonschema:"job title"`
 	Company     string `json:"company,omitempty"`
@@ -287,7 +288,7 @@ type contactInput struct {
 func (c *contactInput) fields() store.Fields {
 	f := store.Fields{}
 	for k, v := range map[string]string{
-		"first_name": c.FirstName, "last_name": c.LastName, "email": c.Email, "cc": c.CC, "title": c.Title,
+		"first_name": c.FirstName, "last_name": c.LastName, "email": c.Email, "also_to": c.AlsoTo, "cc": c.CC, "title": c.Title,
 		"company": c.Company, "linkedin_url": c.LinkedInURL, "connected_on": c.ConnectedOn,
 		"notes": c.Notes, "context": c.Context,
 	} {

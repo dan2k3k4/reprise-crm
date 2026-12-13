@@ -32,7 +32,7 @@ func Invalid(msg string) error { return &ValidationError{msg} }
 
 // ContactFields are the editable contact columns, in display order.
 var ContactFields = []string{
-	"first_name", "last_name", "email", "cc", "title", "company", "linkedin_url", "connected_on", "notes", "context",
+	"first_name", "last_name", "email", "also_to", "cc", "title", "company", "linkedin_url", "connected_on", "notes", "context",
 }
 
 // Fields is a partial set of contact columns, keyed by ContactFields names.
@@ -49,7 +49,7 @@ const schema = `
 CREATE TABLE IF NOT EXISTS contacts (
 	id INTEGER PRIMARY KEY,
 	first_name TEXT NOT NULL DEFAULT '', last_name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '',
-	cc TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', company TEXT NOT NULL DEFAULT '', linkedin_url TEXT NOT NULL DEFAULT '',
+	also_to TEXT NOT NULL DEFAULT '', cc TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', company TEXT NOT NULL DEFAULT '', linkedin_url TEXT NOT NULL DEFAULT '',
 	connected_on TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', context TEXT NOT NULL DEFAULT '',
 	created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
 	updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -80,15 +80,18 @@ CREATE INDEX IF NOT EXISTS contact_history_contact ON contact_history (contact_i
 `
 
 // migrate adds the columns newer versions need to databases made by older ones.
-// ponytail: one column check; a schema version in settings when there are several.
+// ponytail: column checks; a schema version in settings when a change is more than a new column.
 func migrate(ctx context.Context, db *sql.DB) error {
-	var has int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('contacts') WHERE name = 'cc'`).Scan(&has); err != nil {
-		return fmt.Errorf("check schema: %w", err)
-	}
-	if has == 0 {
-		if _, err := db.ExecContext(ctx, `ALTER TABLE contacts ADD COLUMN cc TEXT NOT NULL DEFAULT ''`); err != nil {
-			return fmt.Errorf("add cc column: %w", err)
+	for _, col := range []string{"cc", "also_to"} {
+		var has int
+		err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('contacts') WHERE name = ?`, col).Scan(&has)
+		if err != nil {
+			return fmt.Errorf("check schema: %w", err)
+		}
+		if has == 0 {
+			if _, err := db.ExecContext(ctx, "ALTER TABLE contacts ADD COLUMN "+col+" TEXT NOT NULL DEFAULT ''"); err != nil {
+				return fmt.Errorf("add %s column: %w", col, err)
+			}
 		}
 	}
 	return nil

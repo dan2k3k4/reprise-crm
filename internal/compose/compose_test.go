@@ -56,6 +56,10 @@ func TestSendURL(t *testing.T) {
 	if got := compose.SendURL(email, ""); !strings.Contains(got, "cc=bob%40example.com%2C%20cy%40example.com") {
 		t.Errorf("gmail link without CC: %s", got)
 	}
+	email.AlsoTo = "zi@example.com"
+	if got := compose.SendURL(email, ""); !strings.Contains(got, "to=ada%40example.com%2C%20zi%40example.com") {
+		t.Errorf("gmail link without the second To: %s", got)
+	}
 	if got := compose.SendURL(email, "me@work.example"); !strings.Contains(got, "authuser=me%40work.example") {
 		t.Errorf("gmail link opens the default account: %s", got)
 	}

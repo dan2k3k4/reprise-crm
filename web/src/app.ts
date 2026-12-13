@@ -7,6 +7,7 @@ interface Row {
   first_name: string;
   last_name: string;
   email: string;
+  also_to: string;
   cc: string;
   title: string;
   company: string;
@@ -584,7 +585,7 @@ function draftEditor(c: Row): HTMLElement[] {
 
 // envelope shows who an email goes to and who is copied, as Gmail will fill them in.
 function envelope(c: Row): HTMLElement {
-  const lines = [`To: ${c.email || "no email address yet"}`];
+  const lines = [`To: ${[c.email || "no email address yet", c.also_to].filter(Boolean).join(", ")}`];
   if (c.cc) lines.push(`CC: ${c.cc}`);
   return el("p", { className: "envelope muted", textContent: lines.join("\n") });
 }
@@ -1068,6 +1069,7 @@ const fieldLabels: Record<string, string> = {
   first_name: "First name",
   last_name: "Last name",
   email: "Email",
+  also_to: "Also to",
   cc: "CC",
   title: "Job title",
   company: "Company",

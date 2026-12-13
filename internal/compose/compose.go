@@ -91,6 +91,7 @@ func Prompt(r *store.Row, channel string, v Voice, brief string) string {
 	fields := []struct{ name, value string }{
 		{"name", r.Name()},
 		{"email", r.Email},
+		{"also in To on the email, greet them too", r.AlsoTo},
 		{"also copied (CC) on the email, greet them too if the context says so", r.CC},
 		{"title", r.Title},
 		{"company", r.Company},
@@ -153,6 +154,16 @@ func Channel(r *store.Row, campaignDefault string) string {
 	}
 }
 
+func nonEmpty(s ...string) []string {
+	out := s[:0]
+	for _, v := range s {
+		if strings.TrimSpace(v) != "" {
+			out = append(out, strings.TrimSpace(v))
+		}
+	}
+	return out
+}
+
 // SplitSubject separates a leading "Subject: ..." line from the body.
 func SplitSubject(draft string) (subject, body string) {
 	first, rest, _ := strings.Cut(strings.TrimSpace(draft), "\n")
@@ -168,7 +179,7 @@ func SplitSubject(draft string) (subject, body string) {
 func SendURL(r *store.Row, account string) string {
 	if r.Channel == ChannelEmail && r.Email != "" {
 		subject, body := SplitSubject(r.Draft)
-		q := url.Values{"view": {"cm"}, "fs": {"1"}, "to": {r.Email}, "su": {subject}, "body": {body}}
+		q := url.Values{"view": {"cm"}, "fs": {"1"}, "to": {strings.Join(nonEmpty(r.Email, r.AlsoTo), ", ")}, "su": {subject}, "body": {body}}
 		if account != "" {
 			q.Set("authuser", account) // Gmail opens this account, whatever its /u/N number
 		}
