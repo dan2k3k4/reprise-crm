@@ -9,7 +9,7 @@ import (
 // StubSend replaces opening LinkedIn or Gmail during a test.
 func StubSend(f func(context.Context, *store.Row) error) (restore func()) {
 	old := handOver
-	handOver = f
+	handOver = func(ctx context.Context, r *store.Row, _ string) error { return f(ctx, r) }
 	return func() { handOver = old }
 }
 

@@ -36,7 +36,7 @@ Usage: reprise [command] [arguments]
   campaign [NAME]            create or edit a campaign (--brief, --event, --since, --channel); no NAME lists them
   draft [ID...] [--campaign C]   draft with your AI tool (default: everyone new in the campaign)
   send ID [--campaign C]     copy the draft and open LinkedIn or Gmail; you press send
-  config [KEY [VALUE]]       show or set agent, samples, instructions (VALUE @file reads a file)
+  config [KEY [VALUE]]       show or set agent, samples, instructions, gmail_account (@file reads a file)
   mcp [--full]               serve Claude over MCP (stdio); --full also lets it import, tag and edit
   version                    print the version
 

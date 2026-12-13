@@ -45,7 +45,7 @@ func fakeTools(t *testing.T) (handedOver func() string) {
 func TestSendCopiesLinkedInAndOpensTheProfile(t *testing.T) {
 	handedOver := fakeTools(t)
 	r := store.Row{FirstName: "Ada", LinkedInURL: "https://www.linkedin.com/in/ada", Channel: "linkedin", Draft: "Hi Ada"}
-	if err := desktop.Send(t.Context(), &r); err != nil {
+	if err := desktop.Send(t.Context(), &r, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := handedOver(); !strings.Contains(got, "copy Hi Ada") || !strings.Contains(got, "open https://www.linkedin.com/in/ada") {
@@ -56,7 +56,7 @@ func TestSendCopiesLinkedInAndOpensTheProfile(t *testing.T) {
 func TestSendOpensGmailWithoutCopying(t *testing.T) {
 	handedOver := fakeTools(t)
 	r := store.Row{FirstName: "Ada", Email: "ada@example.com", Channel: "email", Draft: "Subject: Hi\n\nHello"}
-	if err := desktop.Send(t.Context(), &r); err != nil {
+	if err := desktop.Send(t.Context(), &r, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := handedOver(); strings.Contains(got, "copy") || !strings.Contains(got, "open https://mail.google.com/") {

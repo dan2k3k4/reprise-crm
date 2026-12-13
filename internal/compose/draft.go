@@ -10,14 +10,17 @@ import (
 
 // Settings are the user's drafting preferences, kept in the store.
 type Settings struct {
-	Agent        string `json:"agent"`        // AI command, e.g. "claude -p"; "" = auto-detect
-	Samples      string `json:"samples"`      // the user's own past messages
-	Instructions string `json:"instructions"` // added to every prompt
+	Agent        string `json:"agent"`         // AI command, e.g. "claude -p"; "" = auto-detect
+	Samples      string `json:"samples"`       // the user's own past messages
+	Instructions string `json:"instructions"`  // added to every prompt
+	GmailAccount string `json:"gmail_account"` // the Gmail account emails open in, when signed in to several
 }
 
-var settingKeys = [...]string{"agent", "samples", "instructions"}
+var settingKeys = [...]string{"agent", "samples", "instructions", "gmail_account"}
 
-func (s *Settings) fields() [3]*string { return [...]*string{&s.Agent, &s.Samples, &s.Instructions} }
+func (s *Settings) fields() [4]*string {
+	return [...]*string{&s.Agent, &s.Samples, &s.Instructions, &s.GmailAccount}
+}
 
 // LoadSettings reads the drafting settings.
 func LoadSettings(ctx context.Context, st *store.Store) (Settings, error) {
@@ -35,6 +38,7 @@ func LoadSettings(ctx context.Context, st *store.Store) (Settings, error) {
 // SaveSettings stores the drafting settings.
 func SaveSettings(ctx context.Context, st *store.Store, s Settings) error {
 	s.Agent = strings.TrimSpace(s.Agent)
+	s.GmailAccount = strings.TrimSpace(s.GmailAccount)
 	for i, ptr := range s.fields() {
 		if err := st.SetSetting(ctx, settingKeys[i], *ptr); err != nil {
 			return err

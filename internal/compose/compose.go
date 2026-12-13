@@ -164,10 +164,14 @@ func SplitSubject(draft string) (subject, body string) {
 
 // SendURL is where to finish sending by hand: a prefilled Gmail compose window, or the LinkedIn
 // profile (the caller copies the draft to the clipboard). "" when there is nowhere safe to go.
-func SendURL(r *store.Row) string {
+// account picks the Gmail account to write from when the browser is signed in to several.
+func SendURL(r *store.Row, account string) string {
 	if r.Channel == ChannelEmail && r.Email != "" {
 		subject, body := SplitSubject(r.Draft)
 		q := url.Values{"view": {"cm"}, "fs": {"1"}, "to": {r.Email}, "su": {subject}, "body": {body}}
+		if account != "" {
+			q.Set("authuser", account) // Gmail opens this account, whatever its /u/N number
+		}
 		if r.CC != "" {
 			q.Set("cc", r.CC)
 		}

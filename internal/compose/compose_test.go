@@ -46,15 +46,18 @@ func TestChannel(t *testing.T) {
 
 func TestSendURL(t *testing.T) {
 	email := &store.Row{Channel: "email", Email: "ada@example.com", Draft: "Subject: Hi Ada\n\nGreat chat & thanks"}
-	if got := compose.SendURL(email); !strings.Contains(got, "su=Hi%20Ada") || !strings.Contains(got, "body=Great%20chat%20%26%20thanks") {
+	if got := compose.SendURL(email, ""); !strings.Contains(got, "su=Hi%20Ada") || !strings.Contains(got, "body=Great%20chat%20%26%20thanks") {
 		t.Errorf("gmail link = %s", got)
 	}
-	if got := compose.SendURL(email); strings.Contains(got, "cc=") {
+	if got := compose.SendURL(email, ""); strings.Contains(got, "cc=") {
 		t.Errorf("no CC wanted: %s", got)
 	}
 	email.CC = "bob@example.com, cy@example.com"
-	if got := compose.SendURL(email); !strings.Contains(got, "cc=bob%40example.com%2C%20cy%40example.com") {
+	if got := compose.SendURL(email, ""); !strings.Contains(got, "cc=bob%40example.com%2C%20cy%40example.com") {
 		t.Errorf("gmail link without CC: %s", got)
+	}
+	if got := compose.SendURL(email, "me@work.example"); !strings.Contains(got, "authuser=me%40work.example") {
+		t.Errorf("gmail link opens the default account: %s", got)
 	}
 	for url, ok := range map[string]bool{
 		"https://www.linkedin.com/in/ada":            true,
@@ -64,7 +67,7 @@ func TestSendURL(t *testing.T) {
 		"http://www.linkedin.com/in/ada":             false,
 		"https://www.linkedin.com.evil.example/in/x": false,
 	} {
-		got := compose.SendURL(&store.Row{Channel: "linkedin", LinkedInURL: url})
+		got := compose.SendURL(&store.Row{Channel: "linkedin", LinkedInURL: url}, "")
 		if (got != "") != ok {
 			t.Errorf("SendURL(%q) = %q, want allowed=%v", url, got, ok)
 		}

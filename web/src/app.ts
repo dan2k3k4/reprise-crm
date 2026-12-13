@@ -47,6 +47,7 @@ interface Settings {
   agent: string;
   samples: string;
   instructions: string;
+  gmail_account: string;
   presets: Preset[];
   detected: string;
 }

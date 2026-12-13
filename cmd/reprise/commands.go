@@ -447,7 +447,11 @@ func cmdSend(ctx context.Context, a *app, args []string) error {
 	if r.Draft == "" {
 		return fmt.Errorf("no draft yet: run `reprise draft %d`", id)
 	}
-	target := compose.SendURL(&r)
+	settings, err := compose.LoadSettings(ctx, a.st)
+	if err != nil {
+		return err
+	}
+	target := compose.SendURL(&r, settings.GmailAccount)
 	if target == "" {
 		return errors.New("no email address or LinkedIn profile URL for this contact")
 	}
@@ -476,11 +480,13 @@ func cmdConfig(ctx context.Context, a *app, args []string) error {
 	if err != nil {
 		return err
 	}
-	fields := map[string]*string{"agent": &s.Agent, "samples": &s.Samples, "instructions": &s.Instructions}
+	fields := map[string]*string{
+		"agent": &s.Agent, "samples": &s.Samples, "instructions": &s.Instructions, "gmail_account": &s.GmailAccount,
+	}
 	switch len(args) {
 	case 0:
-		fmt.Fprintf(a.out, "agent: %s (in use: %s)\ninstructions: %s\nsamples: %d characters\n",
-			s.Agent, s.AgentCommand(), s.Instructions, len(s.Samples))
+		fmt.Fprintf(a.out, "agent: %s (in use: %s)\ninstructions: %s\nsamples: %d characters\ngmail_account: %s\n",
+			s.Agent, s.AgentCommand(), s.Instructions, len(s.Samples), s.GmailAccount)
 		for _, p := range compose.Presets {
 			fmt.Fprintf(a.out, "  preset %-9s %s\n", p.Name, p.Command)
 		}
@@ -488,7 +494,7 @@ func cmdConfig(ctx context.Context, a *app, args []string) error {
 	case 2:
 		ptr, ok := fields[args[0]]
 		if !ok {
-			return fmt.Errorf("unknown setting %q: use agent, samples or instructions", args[0])
+			return fmt.Errorf("unknown setting %q: use agent, samples, instructions or gmail_account", args[0])
 		}
 		value, err := configValue(args[1])
 		if err != nil {
@@ -497,7 +503,7 @@ func cmdConfig(ctx context.Context, a *app, args []string) error {
 		*ptr = value
 		return compose.SaveSettings(ctx, a.st, s)
 	default:
-		return errors.New("usage: reprise config [agent|samples|instructions VALUE]")
+		return errors.New("usage: reprise config [agent|samples|instructions|gmail_account VALUE]")
 	}
 }
 

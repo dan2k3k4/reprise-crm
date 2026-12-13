@@ -58,11 +58,11 @@ func CopyText(ctx context.Context, text string) error {
 
 // Send hands a draft over for the person to send: for LinkedIn it copies the draft and opens
 // their profile, for email it opens a Gmail window with the draft filled in. It sends nothing.
-func Send(ctx context.Context, r *store.Row) error {
+func Send(ctx context.Context, r *store.Row, account string) error {
 	if r.Draft == "" {
 		return store.Invalid("no draft yet for " + r.Name())
 	}
-	target := compose.SendURL(r)
+	target := compose.SendURL(r, account)
 	if target == "" {
 		return store.Invalid("no email address or LinkedIn profile URL for " + r.Name())
 	}

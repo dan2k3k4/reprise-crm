@@ -69,7 +69,7 @@ func TestSendNeedsDraftAndAddress(t *testing.T) {
 		"no draft":   {FirstName: "Ada", Email: "ada@example.com"},
 		"no address": {FirstName: "Ada", Draft: "Hi"},
 	} {
-		if err := desktop.Send(t.Context(), &row); !errors.As(err, new(*store.ValidationError)) {
+		if err := desktop.Send(t.Context(), &row, ""); !errors.As(err, new(*store.ValidationError)) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

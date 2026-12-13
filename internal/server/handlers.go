@@ -23,7 +23,15 @@ type rowJSON struct {
 	Created *bool  `json:"created,omitempty"` // set when adding: false means merged into an existing contact
 }
 
-func withURL(r store.Row) rowJSON { return rowJSON{Row: r, SendURL: compose.SendURL(&r)} }
+func withURL(r store.Row, account string) rowJSON {
+	return rowJSON{Row: r, SendURL: compose.SendURL(&r, account)}
+}
+
+// gmailAccount is the account Gmail links open in; "" (Gmail's default account) if unset.
+func (s *Server) gmailAccount(ctx context.Context) string {
+	v, _ := s.st.Setting(ctx, "gmail_account") // on error: Gmail's default account
+	return v
+}
 
 func decode(r *http.Request, v any) error {
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
@@ -77,9 +85,9 @@ func (s *Server) listContacts(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := page{Total: total, Items: make([]rowJSON, 0, len(rows))}
+	out, account := page{Total: total, Items: make([]rowJSON, 0, len(rows))}, s.gmailAccount(r.Context())
 	for i := range rows {
-		out.Items = append(out.Items, withURL(rows[i]))
+		out.Items = append(out.Items, withURL(rows[i], account))
 	}
 	return out, nil
 }
@@ -93,7 +101,7 @@ func (s *Server) getContact(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return withURL(row), nil
+	return withURL(row, s.gmailAccount(r.Context())), nil
 }
 
 func (s *Server) history(r *http.Request) (any, error) {
@@ -159,7 +167,7 @@ func (s *Server) addContact(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := withURL(row)
+	out := withURL(row, s.gmailAccount(r.Context()))
 	out.Created = &created
 	return out, nil
 }
@@ -180,7 +188,7 @@ func (s *Server) updateContact(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return withURL(row), nil
+	return withURL(row, s.gmailAccount(r.Context())), nil
 }
 
 type messageInput struct {
@@ -209,7 +217,7 @@ func (s *Server) saveMessage(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return withURL(row), nil
+	return withURL(row, s.gmailAccount(r.Context())), nil
 }
 
 type draftInput struct {
@@ -230,7 +238,7 @@ func (s *Server) draft(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return withURL(row), nil
+	return withURL(row, s.gmailAccount(r.Context())), nil
 }
 
 func (s *Server) markSent(r *http.Request) (any, error) {
@@ -246,7 +254,7 @@ func (s *Server) markSent(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return withURL(row), nil
+	return withURL(row, s.gmailAccount(r.Context())), nil
 }
 
 // handOver copies or opens the message for the person to send; tests replace it.
@@ -267,10 +275,10 @@ func (s *Server) send(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := handOver(r.Context(), &row); err != nil {
+	if err := handOver(r.Context(), &row, s.gmailAccount(r.Context())); err != nil {
 		return nil, err
 	}
-	return withURL(row), nil
+	return withURL(row, s.gmailAccount(r.Context())), nil
 }
 
 // connectors add reprise to Claude; tests replace them.
