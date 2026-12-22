@@ -9,9 +9,9 @@
     "format": "biome check --write ."
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
-    "@playwright/test": "1.65.2",
-    "@types/node": "26.6.11",
-    "typescript": "7.0.2"
+    "@biomejs/biome": "2.6.11",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
   }
 }
