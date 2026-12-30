@@ -1,11 +1,11 @@
 # Tool versions live here only; CI runs these same targets.
-GOLANGCI    := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+GOLANGCI    := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 ifeq ($(shell uname -s),Darwin)
 # the oldest macOS the app supports (Go 1.27 needs 13); also silences linker warnings about newer SDK objects
 export MACOSX_DEPLOYMENT_TARGET := 13.0
 export CGO_LDFLAGS := -mmacosx-version-min=13.0
 endif
-GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.10.0
+GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 COVERAGE_MIN := 82
 
 .PHONY: all web build app run test e2e lint fmt vuln check clean
